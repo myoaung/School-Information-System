@@ -96,6 +96,27 @@ router.post('/login', loginRules, async (req, res) => {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
 
+    // Block login if email not yet verified
+    if (!user.email_verified) {
+      await clearFailedAttempts(email);
+      return res.status(403).json({
+        error:
+          'Please verify your email before logging in. Check your inbox for the verification link.',
+      });
+    }
+
+    // Block student login if application is still pending
+    if (user.role === 'student') {
+      const student = await db.get('SELECT status FROM students WHERE user_id = ?', [user.id]);
+      if (student && student.status === 'applicant') {
+        await clearFailedAttempts(email);
+        return res.status(403).json({
+          error:
+            'Your application is under review. You will be able to log in once an admin approves your account.',
+        });
+      }
+    }
+
     // Clear failed attempts on successful login
     await clearFailedAttempts(email);
 
@@ -118,16 +139,20 @@ router.post('/login', loginRules, async (req, res) => {
 
 // Get current user
 router.get('/me', authMiddleware, async (req, res) => {
-  const user = await db.get(
-    'SELECT id, email, name, role, phone, created_at FROM users WHERE id = ?',
-    [req.user.id]
-  );
+  try {
+    const user = await db.get(
+      'SELECT id, email, name, role, phone, created_at FROM users WHERE id = ?',
+      [req.user.id]
+    );
 
-  if (!user) {
-    return res.status(404).json({ error: 'User not found' });
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    res.json({ user });
+  } catch (err) {
+    sendError(res, err, 'Failed to get user');
   }
-
-  res.json({ user });
 });
 
 // Update own profile (name, email, phone) — any authenticated user

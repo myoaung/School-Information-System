@@ -62,6 +62,7 @@ const PayrollPage = lazy(() => import('./pages/PayrollPage'));
 const WorkforcePage = lazy(() => import('./pages/WorkforcePage'));
 const RegistrationSettingsPage = lazy(() => import('./pages/RegistrationSettingsPage'));
 const ContractsPage = lazy(() => import('./pages/ContractsPage'));
+const VerifyEmailPage = lazy(() => import('./pages/VerifyEmailPage'));
 
 function App() {
   return (
@@ -91,6 +92,7 @@ function App() {
                     <Route path="/" element={<HomePage />} />
                     <Route path="/login" element={<LoginPage />} />
                     <Route path="/register" element={<RegisterPage />} />
+                    <Route path="/verify-email" element={<VerifyEmailPage />} />
                     <Route path="/announcements" element={<AnnouncementsPage />} />
                     <Route path="/announcements/:id" element={<AnnouncementDetailPage />} />
                     <Route path="/classes" element={<ClassesPage />} />

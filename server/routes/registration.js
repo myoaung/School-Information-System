@@ -1,9 +1,13 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
+const crypto = require('crypto');
 const { db } = require('../data');
 const { authMiddleware } = require('../middleware/auth');
 const { requirePermission } = require('../middleware/rbac');
 const { sendError } = require('../utils/errorHandler');
+const { sendResendEmail } = require('../services/notificationService');
+const { JWT_SECRET } = require('../config');
 
 const router = express.Router();
 
@@ -214,6 +218,7 @@ router.post('/submit', async (req, res) => {
       emergency_medical_consent,
     } = req.body;
 
+    // ── Basic required fields ────────────────────────────────────
     if (!email || !password || !name || !grade_id) {
       return res.status(400).json({ error: 'Name, email, password, and grade are required' });
     }
@@ -228,7 +233,27 @@ router.post('/submit', async (req, res) => {
         .json({ error: 'Password must include uppercase, lowercase, and a number' });
     }
 
-    // Validate registration period
+    // ── Required: date of birth ──────────────────────────────────
+    if (!date_of_birth) {
+      return res.status(400).json({ error: 'Date of birth is required' });
+    }
+
+    // ── Required: NRC or birth certificate (at least one) ────────
+    if (!nrc_no && !birth_cert_no) {
+      return res.status(400).json({ error: 'NRC number or birth certificate number is required' });
+    }
+
+    // ── Required: at least one parent/guardian name + phone ──────
+    const hasFather = father_name && father_phone;
+    const hasMother = mother_name && mother_phone;
+    const hasGuardian = guardian_name && guardian_phone;
+    if (!hasFather && !hasMother && !hasGuardian) {
+      return res.status(400).json({
+        error: 'At least one parent or guardian name and phone number is required',
+      });
+    }
+
+    // ── Validate registration period ─────────────────────────────
     const now = new Date().toISOString();
     const period = await db.get(
       `SELECT * FROM registration_periods WHERE grade_id = ? AND status = 'open'`,
@@ -247,137 +272,314 @@ router.post('/submit', async (req, res) => {
       return res.status(400).json({ error: 'Registration period has ended' });
     }
 
-    if (period.current_seats >= period.max_seats) {
+    // ── Atomic seat reservation (fixes race condition) ───────────
+    // UPDATE ... WHERE current_seats < max_seats is atomic — only one
+    // concurrent request can succeed; others get changes=0.
+    const seatResult = await db.run(
+      'UPDATE registration_periods SET current_seats = current_seats + 1 WHERE id = ? AND current_seats < max_seats',
+      [period.id]
+    );
+
+    if (!seatResult.changes || seatResult.changes === 0) {
       return res.status(400).json({ error: 'No seats available for this grade' });
     }
 
-    // Check email uniqueness
-    const existing = await db.get('SELECT id FROM users WHERE email = ?', [email]);
-    if (existing) {
+    // ── Check email uniqueness ───────────────────────────────────
+    const existingEmail = await db.get('SELECT id FROM users WHERE email = ?', [email]);
+    if (existingEmail) {
+      // Roll back seat increment
+      await db.run(
+        'UPDATE registration_periods SET current_seats = current_seats - 1 WHERE id = ?',
+        [period.id]
+      );
       return res.status(409).json({ error: 'Email already registered' });
     }
 
-    // Create user
-    const salt = await bcrypt.genSalt(10);
-    const hashedPassword = await bcrypt.hash(password, salt);
-    const userResult = await db.run(
-      'INSERT INTO users (email, password, name, role, phone) VALUES (?, ?, ?, ?, ?)',
-      [email, hashedPassword, name, 'student', phone || null]
+    // ── Duplicate-application detection ──────────────────────────
+    const duplicate = await db.get(
+      `SELECT id FROM students
+       WHERE (nrc_no = ? AND date_of_birth = ?) OR (birth_cert_no = ? AND date_of_birth = ?)`,
+      [nrc_no || null, date_of_birth, birth_cert_no || null, date_of_birth]
     );
-    const userId = userResult.lastInsertRowid;
-
-    // Generate unique student ID with retry to handle concurrent requests
-    let studentId;
-    const yearPrefix = `STU-${new Date().getFullYear()}-`;
-    for (let attempt = 0; attempt < 10; attempt++) {
-      const maxRow = await db.get(
-        'SELECT student_id FROM students WHERE student_id LIKE ? ORDER BY id DESC LIMIT 1',
-        [`${yearPrefix}%`]
+    if (duplicate && nrc_no && birth_cert_no) {
+      // Only block if BOTH match — otherwise a partial match might be coincidental
+      // Check each identifier separately
+      const dupByNrc = await db.get(
+        'SELECT id FROM students WHERE nrc_no = ? AND date_of_birth = ?',
+        [nrc_no, date_of_birth]
       );
-      let nextNum = 1;
-      if (maxRow?.student_id) {
-        const match = maxRow.student_id.match(/(\d+)$/);
-        nextNum = match ? parseInt(match[1], 10) + 1 : 1;
-      }
-      studentId = `${yearPrefix}${String(nextNum).padStart(3, '0')}`;
-
-      // UNIQUE constraint on student_id will catch duplicates — retry if needed
-      try {
+      const dupByBirthCert = await db.get(
+        'SELECT id FROM students WHERE birth_cert_no = ? AND date_of_birth = ?',
+        [birth_cert_no, date_of_birth]
+      );
+      if (dupByNrc || dupByBirthCert) {
         await db.run(
-          `INSERT INTO students (
-            user_id, student_id, grade_id, status,
-            full_name_mm, date_of_birth, gender, nationality, ethnicity, religion,
-            nrc_no, birth_cert_no, blood_type, phone, photo_url, enrollment_type,
-            prev_school_name, prev_school_location, prev_grade_completed,
-            transfer_cert_no, transfer_cert_date,
-            father_name, father_nrc, father_occupation, father_phone, father_email,
-            mother_name, mother_nrc, mother_occupation, mother_phone, mother_email,
-            guardian_name, guardian_relationship, guardian_nrc, guardian_phone, guardian_email,
-            emergency_contact_name, emergency_relationship, emergency_phone,
-            house_no, street, ward, township, state_region, permanent_address,
-            medical_conditions, medications, special_needs, emergency_medical_consent
-          ) VALUES (?, ?, ?, 'applicant',
-            ?, ?, ?, ?, ?, ?,
-            ?, ?, ?, ?, ?, ?,
-            ?, ?, ?,
-            ?, ?,
-            ?, ?, ?, ?, ?,
-            ?, ?, ?, ?, ?,
-            ?, ?, ?, ?, ?,
-            ?, ?, ?,
-            ?, ?, ?, ?, ?,
-            ?, ?, ?, ?)`,
-          [
-            userId,
-            studentId,
-            grade_id,
-            full_name_mm || null,
-            date_of_birth || null,
-            gender || null,
-            nationality || null,
-            ethnicity || null,
-            religion || null,
-            nrc_no || null,
-            birth_cert_no || null,
-            blood_type || null,
-            phone || null,
-            photo_url || null,
-            enrollment_type || 'new',
-            prev_school_name || null,
-            prev_school_location || null,
-            prev_grade_completed || null,
-            transfer_cert_no || null,
-            transfer_cert_date || null,
-            father_name || null,
-            father_nrc || null,
-            father_occupation || null,
-            father_phone || null,
-            father_email || null,
-            mother_name || null,
-            mother_nrc || null,
-            mother_occupation || null,
-            mother_phone || null,
-            mother_email || null,
-            guardian_name || null,
-            guardian_relationship || null,
-            guardian_nrc || null,
-            guardian_phone || null,
-            guardian_email || null,
-            emergency_contact_name || null,
-            emergency_relationship || null,
-            emergency_phone2 || null,
-            house_no || null,
-            street || null,
-            ward || null,
-            township || null,
-            state_region || null,
-            permanent_address || null,
-            medical_conditions || null,
-            medications || null,
-            special_needs || null,
-            emergency_medical_consent ? 1 : 0,
-          ]
+          'UPDATE registration_periods SET current_seats = current_seats - 1 WHERE id = ?',
+          [period.id]
         );
-        break; // Success — exit retry loop
-      } catch (insertErr) {
-        if (insertErr.message && insertErr.message.includes('UNIQUE constraint failed')) {
-          continue; // Duplicate — retry with next number
-        }
-        throw insertErr; // Non-duplicate error — rethrow
+        return res.status(409).json({ error: 'An application already exists for this student' });
       }
+    } else if (duplicate) {
+      await db.run(
+        'UPDATE registration_periods SET current_seats = current_seats - 1 WHERE id = ?',
+        [period.id]
+      );
+      return res.status(409).json({ error: 'An application already exists for this student' });
     }
 
-    // Increment seat count
-    await db.run('UPDATE registration_periods SET current_seats = current_seats + 1 WHERE id = ?', [
-      period.id,
+    // ── Create user + student + seat increment in transaction ────
+    let userId, studentId;
+
+    await db.transaction(async (txn) => {
+      // 1. Create user account
+      const salt = await bcrypt.genSalt(10);
+      const hashedPassword = await bcrypt.hash(password, salt);
+      const userResult = await txn.run(
+        'INSERT INTO users (email, password, name, role, phone) VALUES (?, ?, ?, ?, ?)',
+        [email, hashedPassword, name, 'student', phone || null]
+      );
+      userId = userResult.lastInsertRowid;
+
+      // 2. Generate unique student ID with retry
+      const yearPrefix = `STU-${new Date().getFullYear()}-`;
+      for (let attempt = 0; attempt < 10; attempt++) {
+        const maxRow = await txn.get(
+          'SELECT student_id FROM students WHERE student_id LIKE ? ORDER BY id DESC LIMIT 1',
+          [`${yearPrefix}%`]
+        );
+        let nextNum = 1;
+        if (maxRow?.student_id) {
+          const match = maxRow.student_id.match(/(\d+)$/);
+          nextNum = match ? parseInt(match[1], 10) + 1 : 1;
+        }
+        studentId = `${yearPrefix}${String(nextNum).padStart(3, '0')}`;
+
+        try {
+          await txn.run(
+            `INSERT INTO students (
+              user_id, student_id, grade_id, status,
+              full_name_mm, date_of_birth, gender, nationality, ethnicity, religion,
+              nrc_no, birth_cert_no, blood_type, phone, photo_url, enrollment_type,
+              prev_school_name, prev_school_location, prev_grade_completed,
+              transfer_cert_no, transfer_cert_date,
+              father_name, father_nrc, father_occupation, father_phone, father_email,
+              mother_name, mother_nrc, mother_occupation, mother_phone, mother_email,
+              guardian_name, guardian_relationship, guardian_nrc, guardian_phone, guardian_email,
+              emergency_contact_name, emergency_relationship, emergency_phone,
+              house_no, street, ward, township, state_region, permanent_address,
+              medical_conditions, medications, special_needs, emergency_medical_consent
+            ) VALUES (?, ?, ?, 'applicant',
+              ?, ?, ?, ?, ?, ?,
+              ?, ?, ?, ?, ?, ?,
+              ?, ?, ?,
+              ?, ?,
+              ?, ?, ?, ?, ?,
+              ?, ?, ?, ?, ?,
+              ?, ?, ?, ?, ?,
+              ?, ?, ?,
+              ?, ?, ?, ?, ?,
+              ?, ?, ?, ?)`,
+            [
+              userId,
+              studentId,
+              grade_id,
+              full_name_mm || null,
+              date_of_birth || null,
+              gender || null,
+              nationality || null,
+              ethnicity || null,
+              religion || null,
+              nrc_no || null,
+              birth_cert_no || null,
+              blood_type || null,
+              phone || null,
+              photo_url || null,
+              enrollment_type || 'new',
+              prev_school_name || null,
+              prev_school_location || null,
+              prev_grade_completed || null,
+              transfer_cert_no || null,
+              transfer_cert_date || null,
+              father_name || null,
+              father_nrc || null,
+              father_occupation || null,
+              father_phone || null,
+              father_email || null,
+              mother_name || null,
+              mother_nrc || null,
+              mother_occupation || null,
+              mother_phone || null,
+              mother_email || null,
+              guardian_name || null,
+              guardian_relationship || null,
+              guardian_nrc || null,
+              guardian_phone || null,
+              guardian_email || null,
+              emergency_contact_name || null,
+              emergency_relationship || null,
+              emergency_phone2 || null,
+              house_no || null,
+              street || null,
+              ward || null,
+              township || null,
+              state_region || null,
+              permanent_address || null,
+              medical_conditions || null,
+              medications || null,
+              special_needs || null,
+              emergency_medical_consent ? 1 : 0,
+            ]
+          );
+          break; // Success — exit retry loop
+        } catch (insertErr) {
+          if (insertErr.message && insertErr.message.includes('UNIQUE constraint failed')) {
+            continue; // Duplicate — retry with next number
+          }
+          throw insertErr; // Non-duplicate error — rethrow
+        }
+      }
+    });
+
+    // ── Generate verification token ──────────────────────────────
+    const verificationToken = crypto.randomBytes(32).toString('hex');
+    await db.run('UPDATE users SET email_verification_token = ? WHERE id = ?', [
+      verificationToken,
+      userId,
     ]);
 
+    // ── Send verification email ──────────────────────────────────
+    const baseUrl =
+      process.env.CLIENT_URL || process.env.APP_URL || 'https://schoolhub-mm.vercel.app';
+    const verifyUrl = `${baseUrl}/verify-email?token=${verificationToken}`;
+    const emailHtml = `
+      <!DOCTYPE html>
+      <html>
+      <head><meta charset="utf-8"></head>
+      <body style="margin:0;padding:0;background:#f3f4f6;font-family:Arial,sans-serif;">
+        <div style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:12px;overflow:hidden;margin-top:20px;margin-bottom:20px;">
+          <div style="background:#7c3aed;padding:20px;text-align:center;">
+            <h1 style="color:#ffffff;margin:0;font-size:20px;">🏫 SchoolHub</h1>
+          </div>
+          <div style="padding:30px;">
+            <h2 style="color:#1f2937;margin-top:0;">Verify Your Email</h2>
+            <p style="color:#4b5563;line-height:1.6;">Hi ${name},</p>
+            <p style="color:#4b5563;line-height:1.6;">Thank you for registering. Please click the button below to verify your email address:</p>
+            <a href="${verifyUrl}" style="display:inline-block;background:#7c3aed;color:#ffffff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:bold;margin-top:15px;">
+              Verify Email
+            </a>
+            <p style="color:#9ca3af;font-size:12px;margin-top:20px;">If the button doesn't work, copy and paste this link into your browser:<br>${verifyUrl}</p>
+          </div>
+          <div style="background:#f9fafb;padding:15px;text-align:center;border-top:1px solid #e5e7eb;">
+            <p style="color:#9ca3af;font-size:12px;margin:0;">This is an automated email from SchoolHub.</p>
+          </div>
+        </div>
+      </body>
+      </html>
+    `;
+
+    // Send email but don't block registration on failure
+    sendResendEmail(email, 'Verify your SchoolHub email', emailHtml).catch((err) =>
+      console.error('[Registration] Verification email failed:', err.message)
+    );
+
     res.status(201).json({
-      message: 'Registration submitted successfully',
+      message:
+        'Registration submitted. Please check your email to verify your account. Your application is also under admin review — you will be able to log in once both are complete.',
       student: { id: userId, name, email, student_id: studentId, grade_id },
     });
   } catch (err) {
     sendError(res, err, 'Registration failed');
+  }
+});
+
+// ─── Public: Verify email address ───────────────────────────────
+router.get('/verify-email', async (req, res) => {
+  try {
+    const { token } = req.query;
+
+    if (!token) {
+      return res.status(400).json({ error: 'Verification token is required' });
+    }
+
+    const user = await db.get('SELECT id FROM users WHERE email_verification_token = ?', [token]);
+
+    if (!user) {
+      return res.status(400).json({ error: 'Invalid or expired verification token' });
+    }
+
+    await db.run(
+      'UPDATE users SET email_verified = 1, email_verification_token = NULL WHERE id = ?',
+      [user.id]
+    );
+
+    res.json({ message: 'Email verified successfully' });
+  } catch (err) {
+    sendError(res, err, 'Email verification failed');
+  }
+});
+
+// ─── Public: Resend verification email ──────────────────────────
+router.post('/resend-verification', async (req, res) => {
+  try {
+    const { email } = req.body;
+
+    if (!email) {
+      return res.status(400).json({ error: 'Email is required' });
+    }
+
+    const user = await db.get('SELECT id, email_verified FROM users WHERE email = ?', [email]);
+
+    // Always return success to prevent email enumeration
+    if (!user || user.email_verified) {
+      return res.json({
+        message: 'If that email is registered and unverified, a verification link has been sent.',
+      });
+    }
+
+    // Generate new token
+    const verificationToken = crypto.randomBytes(32).toString('hex');
+    await db.run('UPDATE users SET email_verification_token = ? WHERE id = ?', [
+      verificationToken,
+      user.id,
+    ]);
+
+    const baseUrl =
+      process.env.CLIENT_URL || process.env.APP_URL || 'https://schoolhub-mm.vercel.app';
+    const verifyUrl = `${baseUrl}/verify-email?token=${verificationToken}`;
+    const emailHtml = `
+      <!DOCTYPE html>
+      <html>
+      <head><meta charset="utf-8"></head>
+      <body style="margin:0;padding:0;background:#f3f4f6;font-family:Arial,sans-serif;">
+        <div style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:12px;overflow:hidden;margin-top:20px;margin-bottom:20px;">
+          <div style="background:#7c3aed;padding:20px;text-align:center;">
+            <h1 style="color:#ffffff;margin:0;font-size:20px;">🏫 SchoolHub</h1>
+          </div>
+          <div style="padding:30px;">
+            <h2 style="color:#1f2937;margin-top:0;">Verify Your Email</h2>
+            <p style="color:#4b5563;line-height:1.6;">Please click the button below to verify your email address:</p>
+            <a href="${verifyUrl}" style="display:inline-block;background:#7c3aed;color:#ffffff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:bold;margin-top:15px;">
+              Verify Email
+            </a>
+            <p style="color:#9ca3af;font-size:12px;margin-top:20px;">If the button doesn't work, copy and paste this link into your browser:<br>${verifyUrl}</p>
+          </div>
+          <div style="background:#f9fafb;padding:15px;text-align:center;border-top:1px solid #e5e7eb;">
+            <p style="color:#9ca3af;font-size:12px;margin:0;">This is an automated email from SchoolHub.</p>
+          </div>
+        </div>
+      </body>
+      </html>
+    `;
+
+    sendResendEmail(email, 'Verify your SchoolHub email', emailHtml).catch((err) =>
+      console.error('[Registration] Resend verification email failed:', err.message)
+    );
+
+    res.json({
+      message: 'If that email is registered and unverified, a verification link has been sent.',
+    });
+  } catch (err) {
+    sendError(res, err, 'Failed to resend verification email');
   }
 });
 

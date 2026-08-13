@@ -1,25 +1,38 @@
 const request = require('supertest');
 const app = require('../index');
+const { db } = require('../data');
 
 describe('Auth API', () => {
   let token;
   const ts = Date.now();
 
   describe('POST /api/auth/register', () => {
-
     it('registers a new student', async () => {
       const res = await request(app)
         .post('/api/auth/register')
-        .send({ email: `student-${ts}@example.com`, password: 'TestPass123', name: 'Test Student' });
+        .send({
+          email: `student-${ts}@example.com`,
+          password: 'TestPass123',
+          name: 'Test Student',
+        });
       expect(res.status).toBe(201);
       expect(res.body).toHaveProperty('token');
       expect(res.body.user.role).toBe('student');
+      // Verify email for test purposes
+      await db.run('UPDATE users SET email_verified = 1 WHERE email = ?', [
+        `student-${ts}@example.com`,
+      ]);
     });
 
     it('registers a parent', async () => {
       const res = await request(app)
         .post('/api/auth/register')
-        .send({ email: `parent-${ts}@example.com`, password: 'TestPass123', name: 'Test Parent', role: 'parent' });
+        .send({
+          email: `parent-${ts}@example.com`,
+          password: 'TestPass123',
+          name: 'Test Parent',
+          role: 'parent',
+        });
       expect(res.status).toBe(201);
       expect(res.body.user.role).toBe('parent');
     });
@@ -85,9 +98,7 @@ describe('Auth API', () => {
 
   describe('GET /api/auth/me', () => {
     it('returns current user with valid token', async () => {
-      const res = await request(app)
-        .get('/api/auth/me')
-        .set('Authorization', `Bearer ${token}`);
+      const res = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${token}`);
       expect(res.status).toBe(200);
       expect(res.body.user.email).toBe(`student-${ts}@example.com`);
     });

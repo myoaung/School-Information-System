@@ -1,16 +1,34 @@
-import { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTranslation } from '../context/LanguageContext';
+import api from '../services/api';
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [resendDone, setResendDone] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const { t } = useTranslation();
+
+  useEffect(() => {
+    // Handle verification success redirect
+    const params = new URLSearchParams(location.search);
+    if (params.get('verified') === '1') {
+      setSuccess('Email verified successfully! You can now log in (pending admin approval).');
+    }
+    // Handle message from registration redirect
+    if (location.state?.message) {
+      setSuccess(location.state.message);
+      window.history.replaceState({}, document.title);
+    }
+  }, [location]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -105,6 +123,11 @@ export default function LoginPage() {
               {error}
             </div>
           )}
+          {success && (
+            <div className="bg-green-50 dark:bg-green-950/40 border border-green-200 dark:border-green-800 text-green-600 dark:text-green-400 px-4 py-3 rounded-xl mb-4 text-sm">
+              {success}
+            </div>
+          )}
           <div className="space-y-4">
             <div>
               <label
@@ -175,6 +198,36 @@ export default function LoginPage() {
             </button>
           </div>
         </form>
+
+        {/* Resend verification link — shown when login is blocked by unverified email */}
+        {error.includes('verify your email') && email && (
+          <div className="mt-4 text-center">
+            {resendDone ? (
+              <p className="text-green-600 dark:text-green-400 text-sm">
+                Verification email sent! Check your inbox.
+              </p>
+            ) : (
+              <button
+                type="button"
+                disabled={resending}
+                onClick={async () => {
+                  setResending(true);
+                  try {
+                    await api.post('/registration/resend-verification', { email });
+                    setResendDone(true);
+                  } catch {
+                    // silently fail
+                  } finally {
+                    setResending(false);
+                  }
+                }}
+                className="text-purple-600 dark:text-purple-400 hover:underline text-sm font-medium disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
+              >
+                {resending ? 'Sending...' : 'Resend verification email'}
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Demo Accounts Info Box */}
         <div className="mt-6 bg-gradient-to-br from-purple-50 to-indigo-50 dark:from-gray-800 dark:to-gray-900 border border-purple-200 dark:border-purple-800 rounded-2xl p-5 shadow-sm">

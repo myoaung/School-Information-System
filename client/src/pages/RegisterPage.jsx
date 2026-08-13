@@ -1,6 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import api from '../services/api';
+
+const STORAGE_KEY = 'schoolhub_registration_draft';
 
 const INITIAL = {
   // Step 1: Grade
@@ -132,14 +134,24 @@ function Select({ label, required, children, ...props }) {
 
 export default function RegisterPage() {
   const [step, setStep] = useState(0);
-  const [form, setForm] = useState(INITIAL);
+  const [form, setForm] = useState(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        return { ...INITIAL, ...parsed, confirmPassword: '' };
+      }
+    } catch {}
+    return INITIAL;
+  });
   const [grades, setGrades] = useState([]);
   const [selectedGrade, setSelectedGrade] = useState(null);
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
 
+  // Load open registration periods
   useEffect(() => {
     api
       .get('/registration/open')
@@ -155,9 +167,24 @@ export default function RegisterPage() {
           }))
           .filter((g) => g.seatsLeft > 0);
         setGrades(mapped);
+
+        // Restore selected grade from draft
+        if (form.grade_id) {
+          const found = mapped.find((g) => g.id === form.grade_id);
+          if (found) setSelectedGrade(found);
+        }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setLoading(false));
   }, []);
+
+  // Auto-save draft to localStorage on every form change
+  useEffect(() => {
+    if (form.grade_id) {
+      const { confirmPassword, ...toSave } = form;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave));
+    }
+  }, [form]);
 
   const set = (field) => (e) => {
     const val = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
@@ -170,14 +197,43 @@ export default function RegisterPage() {
     setSelectedGrade(g);
   };
 
+  // Client-side validation per step
+  const validateStep = useCallback(
+    (s) => {
+      if (s === 0 && !form.grade_id) return 'Please select a grade';
+
+      if (s === 1) {
+        if (!form.name || !form.email || !form.password)
+          return 'Name, email, and password are required';
+        if (form.password.length < 8) return 'Password must be at least 8 characters';
+        if (form.password !== form.confirmPassword) return 'Passwords do not match';
+        if (
+          !/[A-Z]/.test(form.password) ||
+          !/[a-z]/.test(form.password) ||
+          !/[0-9]/.test(form.password)
+        )
+          return 'Password must include uppercase, lowercase, and a number';
+        if (!form.date_of_birth) return 'Date of birth is required';
+        if (!form.nrc_no && !form.birth_cert_no)
+          return 'NRC number or birth certificate number is required';
+      }
+
+      if (s === 3) {
+        const hasFather = form.father_name && form.father_phone;
+        const hasMother = form.mother_name && form.mother_phone;
+        const hasGuardian = form.guardian_name && form.guardian_phone;
+        if (!hasFather && !hasMother && !hasGuardian)
+          return 'At least one parent or guardian name and phone number is required';
+      }
+
+      return '';
+    },
+    [form]
+  );
+
   const next = () => {
-    if (step === 0 && !form.grade_id) return setError('Please select a grade');
-    if (step === 1) {
-      if (!form.name || !form.email || !form.password)
-        return setError('Name, email, and password are required');
-      if (form.password.length < 8) return setError('Password must be at least 8 characters');
-      if (form.password !== form.confirmPassword) return setError('Passwords do not match');
-    }
+    const validationError = validateStep(step);
+    if (validationError) return setError(validationError);
     setError('');
     setStep((s) => Math.min(s + 1, STEPS.length - 1));
   };
@@ -190,12 +246,29 @@ export default function RegisterPage() {
   const handleSubmit = async () => {
     setSubmitting(true);
     setError('');
+
+    // Stale seat re-check before final submission
+    try {
+      const checkRes = await api.get(`/registration/check/${form.grade_id}`);
+      if (!checkRes.data.available) {
+        setError(checkRes.data.reason || 'No seats available for this grade');
+        setSubmitting(false);
+        return;
+      }
+    } catch {
+      setError('Failed to verify seat availability. Please try again.');
+      setSubmitting(false);
+      return;
+    }
+
     try {
       const { confirmPassword, ...payload } = form;
       await api.post('/registration/submit', payload);
+      localStorage.removeItem(STORAGE_KEY);
       navigate('/login', {
         state: {
-          message: 'Registration successful! Please check your email for login credentials.',
+          message:
+            'Registration submitted. Please check your email to verify your account. Your application is also under admin review — you will be able to log in once both are complete.',
         },
       });
     } catch (err) {
@@ -277,7 +350,9 @@ export default function RegisterPage() {
               <p className="text-sm text-purple-600 mb-2">
                 Select the grade you wish to apply for:
               </p>
-              {grades.length === 0 ? (
+              {loading ? (
+                <div className="text-center py-8 text-purple-400">Loading grades...</div>
+              ) : grades.length === 0 ? (
                 <div className="text-center py-8 text-purple-400">
                   No registration periods are currently open
                 </div>
@@ -363,6 +438,7 @@ export default function RegisterPage() {
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 <Input
                   label="Date of Birth"
+                  required
                   type="date"
                   value={form.date_of_birth}
                   onChange={set('date_of_birth')}
@@ -403,16 +479,21 @@ export default function RegisterPage() {
               <div className="grid grid-cols-2 gap-3">
                 <Input
                   label="NRC No."
+                  required={!form.birth_cert_no}
                   value={form.nrc_no}
                   onChange={set('nrc_no')}
                   placeholder="1234567"
                 />
                 <Input
                   label="Birth Certificate No."
+                  required={!form.nrc_no}
                   value={form.birth_cert_no}
                   onChange={set('birth_cert_no')}
                 />
               </div>
+              <p className="text-xs text-purple-400 italic">
+                At least one of NRC or Birth Certificate number is required
+              </p>
             </div>
           )}
 
@@ -485,6 +566,7 @@ export default function RegisterPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <Input
                       label={`${title} Name`}
+                      required={prefix !== 'guardian'}
                       value={form[`${prefix}_name`]}
                       onChange={set(`${prefix}_name`)}
                     />
@@ -509,6 +591,7 @@ export default function RegisterPage() {
                     )}
                     <Input
                       label="Phone"
+                      required={prefix !== 'guardian'}
                       type="tel"
                       value={form[`${prefix}_phone`]}
                       onChange={set(`${prefix}_phone`)}
@@ -522,6 +605,9 @@ export default function RegisterPage() {
                   </div>
                 </div>
               ))}
+              <p className="text-xs text-purple-400 italic">
+                At least one parent or guardian name and phone number is required
+              </p>
               <div className="p-3 border border-red-100 dark:border-red-900/30 rounded-xl space-y-3 bg-red-50/30">
                 <h4 className="text-sm font-bold text-red-700 dark:text-red-300">
                   Emergency Contact
@@ -648,6 +734,7 @@ export default function RegisterPage() {
                 { label: 'Ethnicity', value: form.ethnicity },
                 { label: 'Religion', value: form.religion },
                 { label: 'NRC', value: form.nrc_no },
+                { label: 'Birth Cert', value: form.birth_cert_no },
                 { label: 'Enrollment', value: form.enrollment_type },
                 { label: 'Father', value: form.father_name },
                 { label: 'Mother', value: form.mother_name },

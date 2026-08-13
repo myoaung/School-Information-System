@@ -206,7 +206,7 @@ export default function CertificatesPage() {
                 >
                   <option value="">Select student...</option>
                   {students.map((s) => (
-                    <option key={s.user_id || s.id} value={s.user_id || s.id}>
+                    <option key={s.id} value={s.id}>
                       {s.name} ({s.student_id})
                     </option>
                   ))}

@@ -34,7 +34,7 @@
   },
   "homepage": "https://github.com/myoaung/School-Information-System#readme",
   "dependencies": {
-    "@anthropic-ai/claude-code": "^2.1.218",
+    "@anthropic-ai/claude-code": "^2.1.222",
     "axios": "^1.18.1",
     "codebase-memory-mcp": "^0.8.1",
     "concurrently": "^10.0.3",
@@ -50,6 +50,7 @@
     "tailwindcss": "^4.3.1"
   },
   "allowScripts": {
-    "@anthropic-ai/claude-code@2.1.218": true
+    "@anthropic-ai/claude-code@2.1.222": true,
+    "codebase-memory-mcp@0.8.1": true
   }
 }

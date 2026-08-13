@@ -183,6 +183,8 @@ function initDatabase() {
       name TEXT NOT NULL,
       role TEXT CHECK(role IN ('student', 'teacher', 'admin', 'parent')) NOT NULL,
       phone TEXT,
+      email_verified INTEGER DEFAULT 0,
+      email_verification_token TEXT,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
@@ -303,8 +305,49 @@ function initDatabase() {
       photo_url TEXT,
       blood_type TEXT,
       allergies TEXT,
-      status TEXT CHECK(status IN ('active','suspended','graduated','transferred')) DEFAULT 'active',
-      enrolled_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      status TEXT CHECK(status IN ('active','suspended','graduated','transferred','applicant')) DEFAULT 'active',
+      enrolled_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      -- Registration fields (from migration 027)
+      full_name_mm TEXT,
+      nationality TEXT,
+      ethnicity TEXT,
+      religion TEXT,
+      nrc_no TEXT,
+      birth_cert_no TEXT,
+      enrollment_type TEXT DEFAULT 'new',
+      prev_school_name TEXT,
+      prev_school_location TEXT,
+      prev_grade_completed TEXT,
+      transfer_cert_no TEXT,
+      transfer_cert_date TEXT,
+      father_name TEXT,
+      father_nrc TEXT,
+      father_occupation TEXT,
+      father_phone TEXT,
+      father_email TEXT,
+      mother_name TEXT,
+      mother_nrc TEXT,
+      mother_occupation TEXT,
+      mother_phone TEXT,
+      mother_email TEXT,
+      guardian_name TEXT,
+      guardian_relationship TEXT,
+      guardian_nrc TEXT,
+      guardian_phone TEXT,
+      guardian_email TEXT,
+      emergency_contact_name TEXT,
+      emergency_relationship TEXT,
+      emergency_phone2 TEXT,
+      house_no TEXT,
+      street TEXT,
+      ward TEXT,
+      township TEXT,
+      state_region TEXT,
+      permanent_address TEXT,
+      medical_conditions TEXT,
+      medications TEXT,
+      special_needs TEXT,
+      emergency_medical_consent INTEGER DEFAULT 0
     );
 
     CREATE TABLE IF NOT EXISTS teachers (
@@ -908,6 +951,58 @@ function initDatabase() {
     CREATE INDEX IF NOT EXISTS idx_performance_reviews_staff_id ON performance_reviews(staff_id);
     CREATE INDEX IF NOT EXISTS idx_performance_reviews_status ON performance_reviews(status);
     CREATE INDEX IF NOT EXISTS idx_performance_reviews_review_type ON performance_reviews(review_type);
+
+    -- ── Registration Tables ───────────────────────────────────────────
+    CREATE TABLE IF NOT EXISTS registration_periods (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      grade_id INTEGER NOT NULL,
+      academic_year_id INTEGER,
+      start_date TEXT NOT NULL,
+      end_date TEXT NOT NULL,
+      max_seats INTEGER NOT NULL DEFAULT 50,
+      current_seats INTEGER NOT NULL DEFAULT 0,
+      status TEXT CHECK(status IN ('open','closed')) DEFAULT 'open',
+      created_at TEXT DEFAULT (datetime('now')),
+      FOREIGN KEY (grade_id) REFERENCES grades(id) ON DELETE CASCADE,
+      FOREIGN KEY (academic_year_id) REFERENCES academic_years(id) ON DELETE SET NULL,
+      UNIQUE(grade_id, academic_year_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_registration_periods_grade_id ON registration_periods(grade_id);
+    CREATE INDEX IF NOT EXISTS idx_registration_periods_status ON registration_periods(status);
+
+    -- ── Notification Tables ───────────────────────────────────────────
+    CREATE TABLE IF NOT EXISTS notification_preferences (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER UNIQUE REFERENCES users(id),
+      email_enabled INTEGER DEFAULT 1,
+      sms_enabled INTEGER DEFAULT 0,
+      push_enabled INTEGER DEFAULT 1,
+      attendance_alerts INTEGER DEFAULT 1,
+      fee_reminders INTEGER DEFAULT 1,
+      exam_notices INTEGER DEFAULT 1,
+      announcements INTEGER DEFAULT 1,
+      emergency_alerts INTEGER DEFAULT 1,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_notification_preferences_user_id ON notification_preferences(user_id);
+
+    CREATE TABLE IF NOT EXISTS notification_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      notification_id INTEGER REFERENCES notifications(id),
+      channel TEXT CHECK(channel IN ('in_app','email','sms','push')) NOT NULL,
+      status TEXT CHECK(status IN ('pending','sent','failed')) DEFAULT 'pending',
+      recipient TEXT,
+      sent_at DATETIME,
+      error_message TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_notification_logs_notification_id ON notification_logs(notification_id);
+    CREATE INDEX IF NOT EXISTS idx_notification_logs_channel ON notification_logs(channel);
+    CREATE INDEX IF NOT EXISTS idx_notification_logs_status ON notification_logs(status);
   `);
 
   // ── Migration: Add new columns to existing tables ──
@@ -986,12 +1081,14 @@ function initDatabase() {
           name TEXT NOT NULL,
           role TEXT CHECK(role IN ('student', 'teacher', 'admin', 'parent', 'accountant', 'staff')) NOT NULL,
           phone TEXT,
+          email_verified INTEGER DEFAULT 0,
+          email_verification_token TEXT,
           created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )
       `);
       db.exec(`
-        INSERT INTO users_new (id, email, password, name, role, phone, created_at)
-          SELECT id, email, password, name, role, phone, created_at FROM users
+        INSERT INTO users_new (id, email, password, name, role, phone, email_verified, created_at)
+          SELECT id, email, password, name, role, phone, email_verified, created_at FROM users
       `);
       db.exec('DROP TABLE users');
       db.exec('ALTER TABLE users_new RENAME TO users');
@@ -1096,7 +1193,7 @@ function initDatabase() {
     const salt = bcrypt.genSaltSync(10);
     const password = bcrypt.hashSync('password123', salt);
     const insertUser = db.prepare(
-      'INSERT OR IGNORE INTO users (email, password, name, role) VALUES (?, ?, ?, ?)'
+      'INSERT OR IGNORE INTO users (email, password, name, role, email_verified) VALUES (?, ?, ?, ?, 1)'
     );
     const r1 = insertUser.run('parent@school.com', password, 'U Aye (Parent)', 'parent');
     const r2 = insertUser.run('parent2@school.com', password, 'U Hla (Parent)', 'parent');
@@ -1138,6 +1235,21 @@ function initDatabase() {
     }
 
     console.log('Parent users migrated successfully');
+  }
+
+  // ── Add email_verified column to users (if missing) ─────────────
+  try {
+    db.exec(`ALTER TABLE users ADD COLUMN email_verified INTEGER DEFAULT 0`);
+    db.exec(`ALTER TABLE users ADD COLUMN email_verification_token TEXT`);
+    console.log('Added email_verified columns to users table');
+  } catch (e) {
+    // Column already exists — ignore
+  }
+  // Mark all existing users as verified (they predate the verification system)
+  try {
+    db.exec(`UPDATE users SET email_verified = 1 WHERE email_verified = 0`);
+  } catch (e) {
+    // Ignore — column may not exist yet
   }
 
   // ── Seed RBAC Data ──────────────────────────────────────────────

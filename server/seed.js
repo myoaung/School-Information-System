@@ -16,7 +16,7 @@ function seedDatabase(db) {
     { email: 'student4@school.com', name: 'Hla Hla', role: 'student' },
   ];
   const insertUser = db.prepare(
-    'INSERT INTO users (email, password, name, role) VALUES (?, ?, ?, ?)'
+    'INSERT INTO users (email, password, name, role, email_verified) VALUES (?, ?, ?, ?, 1)'
   );
   const userIds = {};
   for (const u of users) {

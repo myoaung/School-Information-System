@@ -29,12 +29,10 @@ describe('RBAC — Role-Based Access Control', () => {
     const adminEmail = `rbac-admin-direct-${ts}@test.com`;
 
     // Insert directly into DB (bypasses registration role restriction)
-    await db.run('INSERT INTO users (email, password, name, role) VALUES (?, ?, ?, ?)', [
-      adminEmail,
-      hashedPassword,
-      'RBAC Admin Direct',
-      'admin',
-    ]);
+    await db.run(
+      'INSERT INTO users (email, password, name, role, email_verified) VALUES (?, ?, ?, ?, 1)',
+      [adminEmail, hashedPassword, 'RBAC Admin Direct', 'admin']
+    );
 
     // Login as admin
     const loginRes = await request(app)
@@ -44,12 +42,10 @@ describe('RBAC — Role-Based Access Control', () => {
 
     // Insert a teacher directly too, for proper teacher role testing
     const teacherEmail = `rbac-teacher-direct-${ts}@test.com`;
-    await db.run('INSERT INTO users (email, password, name, role) VALUES (?, ?, ?, ?)', [
-      teacherEmail,
-      hashedPassword,
-      'RBAC Teacher Direct',
-      'teacher',
-    ]);
+    await db.run(
+      'INSERT INTO users (email, password, name, role, email_verified) VALUES (?, ?, ?, ?, 1)',
+      [teacherEmail, hashedPassword, 'RBAC Teacher Direct', 'teacher']
+    );
     const teacherLogin = await request(app)
       .post('/api/auth/login')
       .send({ email: teacherEmail, password: 'TestPass123' });
@@ -57,12 +53,10 @@ describe('RBAC — Role-Based Access Control', () => {
 
     // Insert accountant directly
     const acctEmail = `rbac-acct-direct-${ts}@test.com`;
-    await db.run('INSERT INTO users (email, password, name, role) VALUES (?, ?, ?, ?)', [
-      acctEmail,
-      hashedPassword,
-      'RBAC Accountant Direct',
-      'accountant',
-    ]);
+    await db.run(
+      'INSERT INTO users (email, password, name, role, email_verified) VALUES (?, ?, ?, ?, 1)',
+      [acctEmail, hashedPassword, 'RBAC Accountant Direct', 'accountant']
+    );
     const acctLogin = await request(app)
       .post('/api/auth/login')
       .send({ email: acctEmail, password: 'TestPass123' });
@@ -70,12 +64,10 @@ describe('RBAC — Role-Based Access Control', () => {
 
     // Insert staff directly
     const staffEmail = `rbac-staff-direct-${ts}@test.com`;
-    await db.run('INSERT INTO users (email, password, name, role) VALUES (?, ?, ?, ?)', [
-      staffEmail,
-      hashedPassword,
-      'RBAC Staff Direct',
-      'staff',
-    ]);
+    await db.run(
+      'INSERT INTO users (email, password, name, role, email_verified) VALUES (?, ?, ?, ?, 1)',
+      [staffEmail, hashedPassword, 'RBAC Staff Direct', 'staff']
+    );
     const staffLogin = await request(app)
       .post('/api/auth/login')
       .send({ email: staffEmail, password: 'TestPass123' });
@@ -83,12 +75,10 @@ describe('RBAC — Role-Based Access Control', () => {
 
     // Insert student directly
     const studentEmail = `rbac-student-direct-${ts}@test.com`;
-    await db.run('INSERT INTO users (email, password, name, role) VALUES (?, ?, ?, ?)', [
-      studentEmail,
-      hashedPassword,
-      'RBAC Student Direct',
-      'student',
-    ]);
+    await db.run(
+      'INSERT INTO users (email, password, name, role, email_verified) VALUES (?, ?, ?, ?, 1)',
+      [studentEmail, hashedPassword, 'RBAC Student Direct', 'student']
+    );
     const studentLogin = await request(app)
       .post('/api/auth/login')
       .send({ email: studentEmail, password: 'TestPass123' });
@@ -96,12 +86,10 @@ describe('RBAC — Role-Based Access Control', () => {
 
     // Insert parent directly
     const parentEmail = `rbac-parent-direct-${ts}@test.com`;
-    await db.run('INSERT INTO users (email, password, name, role) VALUES (?, ?, ?, ?)', [
-      parentEmail,
-      hashedPassword,
-      'RBAC Parent Direct',
-      'parent',
-    ]);
+    await db.run(
+      'INSERT INTO users (email, password, name, role, email_verified) VALUES (?, ?, ?, ?, 1)',
+      [parentEmail, hashedPassword, 'RBAC Parent Direct', 'parent']
+    );
     const parentLogin = await request(app)
       .post('/api/auth/login')
       .send({ email: parentEmail, password: 'TestPass123' });

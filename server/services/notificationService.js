@@ -19,6 +19,11 @@ const config = {
     },
     from: process.env.SMTP_FROM || process.env.SMTP_USER,
   },
+  resend: {
+    enabled: !!process.env.RESEND_API_KEY,
+    apiKey: process.env.RESEND_API_KEY,
+    from: process.env.FROM_EMAIL || 'onboarding@resend.dev',
+  },
   sms: {
     enabled: !!process.env.TWILIO_ACCOUNT_SID,
     accountSid: process.env.TWILIO_ACCOUNT_SID,
@@ -60,6 +65,37 @@ async function sendEmail(to, subject, html) {
     return { success: true };
   } catch (err) {
     console.error('[Notification] Email error:', err.message);
+    return { success: false, error: err.message };
+  }
+}
+
+// ─── Resend Email Sender ───────────────────────────────────────
+
+async function sendResendEmail(to, subject, html) {
+  if (!config.resend.enabled) {
+    console.log('[Notification] Resend not configured, skipping');
+    return { success: false, error: 'Resend not configured' };
+  }
+
+  try {
+    const { Resend } = await import('resend');
+    const resend = new Resend(config.resend.apiKey);
+
+    const { error } = await resend.emails.send({
+      from: config.resend.from,
+      to,
+      subject,
+      html,
+    });
+
+    if (error) {
+      console.error('[Notification] Resend error:', error.message);
+      return { success: false, error: error.message };
+    }
+
+    return { success: true };
+  } catch (err) {
+    console.error('[Notification] Resend error:', err.message);
     return { success: false, error: err.message };
   }
 }
@@ -321,6 +357,7 @@ async function getStats() {
 
 module.exports = {
   sendEmail,
+  sendResendEmail,
   sendSMS,
   sendPush,
   createAndSend,
