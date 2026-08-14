@@ -194,7 +194,7 @@ async function createAndSend({
   if (channels.includes('in_app')) {
     try {
       const result = await db.run(
-        `INSERT INTO notifications (user_id, title, message, type, link, read, created_at)
+        `INSERT INTO notifications (user_id, title, message, type, link, is_read, created_at)
          VALUES (?, ?, ?, ?, ?, 0, CURRENT_TIMESTAMP)`,
         [userId, title, message, type, link]
       );
@@ -341,7 +341,7 @@ async function logNotification(notificationId, channel, status, recipient, error
 
 async function getStats() {
   const total = await db.get('SELECT COUNT(*) as c FROM notifications');
-  const unread = await db.get('SELECT COUNT(*) as c FROM notifications WHERE read = 0');
+  const unread = await db.get('SELECT COUNT(*) as c FROM notifications WHERE is_read = 0');
   const byType = await db.all('SELECT type, COUNT(*) as count FROM notifications GROUP BY type');
   const byChannel = await db.all(
     'SELECT channel, status, COUNT(*) as count FROM notification_logs GROUP BY channel, status'

@@ -119,8 +119,8 @@ router.put('/:id', authMiddleware, requirePermission('users', 'update'), async (
       }
       const salt = await bcrypt.genSalt(10);
       const hashedPassword = await bcrypt.hash(password, salt);
-      updates.push('password = ?');
-      params.push(hashedPassword);
+      updates.push('password = ?', 'password_changed_at = ?');
+      params.push(hashedPassword, new Date().toISOString());
     }
 
     if (updates.length === 0) {
@@ -298,11 +298,20 @@ router.post(
           const validRoles = ['admin', 'teacher', 'student', 'parent', 'accountant', 'staff'];
           const userRole = validRoles.includes(role) ? role : 'student';
           const salt = await bcrypt.genSalt(10);
+          const usedDefault = !password;
           const hashedPassword = await bcrypt.hash(password || 'Default123', salt);
 
           await db.run(
-            'INSERT INTO users (email, password, name, role, phone) VALUES (?, ?, ?, ?, ?)',
-            [email, hashedPassword, name, userRole, phone || null]
+            'INSERT INTO users (email, password, name, role, phone, must_change_password, password_changed_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [
+              email,
+              hashedPassword,
+              name,
+              userRole,
+              phone || null,
+              usedDefault ? 1 : 0,
+              new Date().toISOString(),
+            ]
           );
           imported++;
         } catch (err) {

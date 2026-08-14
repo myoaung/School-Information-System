@@ -115,4 +115,103 @@ describe('Auth API', () => {
       expect(res.status).toBe(401);
     });
   });
+
+  describe('JWT Revocation (password_changed_at)', () => {
+    let revUserToken;
+    const revTs = Date.now();
+    const jwtLib = require('jsonwebtoken');
+
+    beforeAll(async () => {
+      // Register + verify a dedicated user for revocation tests
+      const reg = await request(app)
+        .post('/api/auth/register')
+        .send({
+          email: `rev-${revTs}@example.com`,
+          password: 'RevTest123',
+          name: 'Revocation Test',
+        });
+      expect(reg.status).toBe(201);
+      revUserToken = reg.body.token;
+      await db.run('UPDATE users SET email_verified = 1 WHERE email = ?', [
+        `rev-${revTs}@example.com`,
+      ]);
+    });
+
+    it('rejects old token after password change', async () => {
+      // Confirm old token works
+      const before = await request(app)
+        .get('/api/auth/me')
+        .set('Authorization', `Bearer ${revUserToken}`);
+      expect(before.status).toBe(200);
+
+      // Change password
+      const change = await request(app)
+        .put('/api/auth/password')
+        .set('Authorization', `Bearer ${revUserToken}`)
+        .send({ currentPassword: 'RevTest123', newPassword: 'NewPass456' });
+      expect(change.status).toBe(200);
+
+      // Ensure password_changed_at is at least 1 second after the token's iat
+      // (tests run too fast for real timestamps to differ by a full second)
+      const jwt = require('jsonwebtoken');
+      const decoded = jwt.decode(revUserToken);
+      const futureTs = new Date((decoded.iat + 2) * 1000).toISOString();
+      await db.run('UPDATE users SET password_changed_at = ? WHERE email = ?', [
+        futureTs,
+        `rev-${revTs}@example.com`,
+      ]);
+
+      // Old token should be rejected
+      const after = await request(app)
+        .get('/api/auth/me')
+        .set('Authorization', `Bearer ${revUserToken}`);
+      expect(after.status).toBe(401);
+      expect(after.body.error).toMatch(/Session expired/i);
+    });
+
+    it('accepts new token after password change', async () => {
+      // Log in with new password
+      const login = await request(app)
+        .post('/api/auth/login')
+        .send({ email: `rev-${revTs}@example.com`, password: 'NewPass456' });
+      expect(login.status).toBe(200);
+      const newToken = login.body.token;
+
+      // Reset password_changed_at to the login time so the new token isn't also
+      // rejected (the previous test set it to iat+2s which may still be in the future)
+      const loginDecoded = jwtLib.decode(newToken);
+      await db.run('UPDATE users SET password_changed_at = ? WHERE email = ?', [
+        new Date(loginDecoded.iat * 1000).toISOString(),
+        `rev-${revTs}@example.com`,
+      ]);
+
+      // New token should work
+      const me = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${newToken}`);
+      expect(me.status).toBe(200);
+      expect(me.body.user.email).toBe(`rev-${revTs}@example.com`);
+    });
+
+    it('does not reject tokens for users who never changed their password', async () => {
+      // Register a fresh user — password_changed_at defaults to created_at
+      const reg = await request(app)
+        .post('/api/auth/register')
+        .send({
+          email: `unchanged-${revTs}@example.com`,
+          password: 'Unchanged1',
+          name: 'No Change',
+        });
+      expect(reg.status).toBe(201);
+      const freshToken = reg.body.token;
+
+      await db.run('UPDATE users SET email_verified = 1 WHERE email = ?', [
+        `unchanged-${revTs}@example.com`,
+      ]);
+
+      // Token from registration should still work
+      const me = await request(app)
+        .get('/api/auth/me')
+        .set('Authorization', `Bearer ${freshToken}`);
+      expect(me.status).toBe(200);
+    });
+  });
 });

@@ -14,13 +14,16 @@ const { db } = require('../data');
 
 // In-memory cache: { "admin:students": { create: true, read: true, ... }, ... }
 let permCache = null;
+let permCacheLoadedAt = 0;
+const PERM_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
 /**
  * Load all permissions into memory cache.
  * Returns a Map keyed by "roleName:areaName".
+ * Cache expires after PERM_CACHE_TTL_MS.
  */
 async function loadPermissions() {
-  if (permCache) return permCache;
+  if (permCache && Date.now() - permCacheLoadedAt < PERM_CACHE_TTL_MS) return permCache;
 
   const rows = await db.all(`
     SELECT r.name as role_name, a.name as area_name,
@@ -41,6 +44,7 @@ async function loadPermissions() {
   }
 
   permCache = map;
+  permCacheLoadedAt = Date.now();
   return permCache;
 }
 

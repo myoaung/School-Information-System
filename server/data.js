@@ -7,6 +7,9 @@
  *   const users = await db.all('SELECT * FROM users');
  *   const user = await db.get('SELECT * FROM users WHERE id = ?', [id]);
  *   const result = await db.run('INSERT INTO users ...', [params]);
+ *
+ * SECURITY: All Supabase queries use parameterized RPC calls ($1, $2 placeholders)
+ * to prevent SQL injection. Never interpolate user input into SQL strings.
  */
 
 const Database = require('better-sqlite3');
@@ -29,109 +32,6 @@ function getSqliteDb() {
   return sqliteDb;
 }
 
-// ─── Supabase Query Helpers ─────────────────────────────────────
-
-/**
- * Convert SQLite-style query to Supabase
- * Handles: SELECT, INSERT, UPDATE, DELETE
- */
-function parseQuery(sql, params = []) {
-  const normalized = sql.trim().replace(/\s+/g, ' ').toUpperCase();
-
-  // Detect operation type
-  if (normalized.startsWith('SELECT')) return { type: 'select', sql, params };
-  if (normalized.startsWith('INSERT')) return { type: 'insert', sql, params };
-  if (normalized.startsWith('UPDATE')) return { type: 'update', sql, params };
-  if (normalized.startsWith('DELETE')) return { type: 'delete', sql, params };
-  if (normalized.startsWith('CREATE')) return { type: 'ddl', sql, params };
-
-  return { type: 'unknown', sql, params };
-}
-
-/**
- * Extract table name from SQL
- */
-function extractTableName(sql) {
-  // FROM table, INTO table, UPDATE table, DELETE FROM table
-  const fromMatch = sql.match(/FROM\s+(\w+)/i);
-  const intoMatch = sql.match(/INTO\s+(\w+)/i);
-  const updateMatch = sql.match(/UPDATE\s+(\w+)/i);
-  const deleteMatch = sql.match(/DELETE\s+FROM\s+(\w+)/i);
-
-  return fromMatch?.[1] || intoMatch?.[1] || updateMatch?.[1] || deleteMatch?.[1];
-}
-
-/**
- * Extract columns and values from INSERT
- */
-function parseInsert(sql, params) {
-  // INSERT INTO table (col1, col2, ...) VALUES (?, ?, ...)
-  // Normalize whitespace to handle multi-line SQL
-  const normalized = sql.replace(/\s+/g, ' ').trim();
-  const match = normalized.match(/INSERT\s+INTO\s+(\w+)\s*\(([^)]+)\)\s*VALUES\s*\(([^)]+)\)/i);
-  if (!match) return null;
-
-  const table = match[1];
-  const columns = match[2].split(',').map((c) => c.trim());
-  const values = params;
-
-  return { table, columns, values };
-}
-
-/**
- * Extract SET clause from UPDATE
- * Handles both parameterized values (?) and SQL functions (CURRENT_TIMESTAMP, etc.)
- */
-function parseUpdate(sql, params) {
-  // UPDATE table SET col1 = ?, col2 = CURRENT_TIMESTAMP WHERE id = ?
-  // Normalize whitespace to handle multi-line SQL
-  const normalized = sql.replace(/\s+/g, ' ').trim();
-  const match = normalized.match(/UPDATE\s+(\w+)\s+SET\s+(.+?)\s+WHERE\s+(.+)/i);
-  if (!match) return null;
-
-  const table = match[1];
-  const setClause = match[2];
-  const whereClause = match[3];
-
-  // Parse SET parts — each is "col = value" where value may be ? or a SQL function
-  const setParts = [];
-  const setValues = [];
-  let paramIndex = 0;
-
-  for (const part of setClause.split(',')) {
-    const [colRaw, valRaw] = part.split('=');
-    const col = colRaw.trim();
-    const val = valRaw?.trim();
-
-    setParts.push(col);
-
-    if (val === '?') {
-      // Parameterized value — consume from params
-      setValues.push(params[paramIndex++]);
-    } else if (val === 'CURRENT_TIMESTAMP' || val === 'NOW()') {
-      // SQL timestamp function — convert to JavaScript ISO string
-      setValues.push(new Date().toISOString());
-    } else if (val?.startsWith("'") && val?.endsWith("'")) {
-      // String literal — strip quotes
-      setValues.push(val.slice(1, -1));
-    } else {
-      // Other SQL function or literal — pass through
-      setValues.push(val);
-    }
-  }
-
-  // Parse WHERE params
-  const whereParams = whereClause
-    .split('AND')
-    .map((p) => {
-      const match = p.match(/(\w+)\s*(=|LIKE|IN|>|<)/i);
-      return match ? match[1] : null;
-    })
-    .filter(Boolean);
-
-  return { table, setParts, setValues, whereClause, whereParams };
-}
-
 // ─── Unified Database Interface ─────────────────────────────────
 
 const db = {
@@ -143,6 +43,16 @@ const db = {
       return this; // Return our abstraction layer
     }
     return getSqliteDb();
+  },
+
+  /**
+   * Convert SQLite-style `?` placeholders to PostgreSQL `$1, $2` style
+   * @param {string} sql - SQL with `?` placeholders
+   * @returns {string} SQL with `$1, $2` placeholders
+   */
+  _toParamQuery(sql) {
+    let i = 0;
+    return sql.replace(/\?/g, () => `$${++i}`);
   },
 
   /**
@@ -159,38 +69,21 @@ const db = {
         .all(...params);
     }
 
-    // Supabase — safely escape params into SQL for RPC
-    // SECURITY: Properly escape all special characters to prevent SQL injection
-    // NOTE: For maximum security, consider converting to Supabase query builder
-    // (e.g., supabase.from('table').select()) instead of raw SQL interpolation
-    let finalSql = sql;
-    for (const param of params) {
-      let replacement;
-      if (param === null || param === undefined) {
-        replacement = 'NULL';
-      } else if (typeof param === 'number') {
-        replacement = String(param);
-      } else if (typeof param === 'boolean') {
-        replacement = param ? 'TRUE' : 'FALSE';
-      } else {
-        // Escape backslashes first, then single quotes, then null bytes
-        const str = String(param);
-        const escaped = str
-          .replace(/\\/g, '\\\\') // Escape backslashes
-          .replace(/\0/g, '\\0') // Escape null bytes
-          .replace(/'/g, "''"); // Escape single quotes
-        replacement = `'${escaped}'`;
-      }
-      finalSql = finalSql.replace('?', replacement);
-    }
+    // Supabase — parameterized query via RPC
+    // SECURITY: Uses $1, $2 placeholders + params array — no string interpolation
+    const paramQuery = this._toParamQuery(sql);
 
-    const { data, error } = await supabase.rpc('execute_select', { query: finalSql });
+    const { data, error } = await supabase.rpc('execute_select', {
+      query: paramQuery,
+      params: params.map((p) => (p === null || p === undefined ? null : String(p))),
+    });
+
     if (error) {
       console.error(
         '[DB] execute_select error:',
         error.message,
         'SQL:',
-        finalSql.substring(0, 200)
+        paramQuery.substring(0, 200)
       );
       throw error;
     }
@@ -199,7 +92,7 @@ const db = {
     if (Array.isArray(data)) return data;
     if (data && typeof data === 'object') {
       if (data.error) {
-        console.error('[DB] Query error:', data.error, 'SQL:', finalSql.substring(0, 200));
+        console.error('[DB] Query error:', data.error, 'SQL:', paramQuery.substring(0, 200));
         throw new Error(data.error);
       }
       return [data];
@@ -244,62 +137,35 @@ const db = {
       };
     }
 
-    // Supabase
-    const { type } = parseQuery(sql, params);
+    // Supabase — use parameterized queries via RPC
+    // SECURITY: Uses $1, $2 placeholders + params array — no string interpolation
+    // Automatically append RETURNING id to INSERT statements so callers get lastInsertRowid
+    const normalizedSql = sql.trim().replace(/\s+/g, ' ');
+    const isInsert = /^INSERT\s+INTO/i.test(normalizedSql);
+    const hasReturning = /\bRETURNING\b/i.test(normalizedSql);
+    const finalSql = isInsert && !hasReturning ? `${sql} RETURNING id` : sql;
+    const paramQuery = this._toParamQuery(finalSql);
 
-    if (type === 'insert') {
-      const parsed = parseInsert(sql, params);
-      if (parsed) {
-        const row = {};
-        parsed.columns.forEach((col, i) => {
-          row[col] = parsed.values[i];
-        });
+    const { data, error } = await supabase.rpc('execute_sql', {
+      query: paramQuery,
+      params: params.map((p) => (p === null || p === undefined ? null : String(p))),
+    });
 
-        const client = supabaseAdmin || supabase;
-        const { data, error } = await client.from(parsed.table).insert(row).select();
-
-        if (error) throw error;
-        return {
-          lastInsertRowid: data?.[0]?.id,
-          changes: 1,
-        };
-      }
-    }
-
-    if (type === 'update') {
-      const parsed = parseUpdate(sql, params);
-      if (parsed) {
-        // Build row from parsed setValues (handles both ? params and SQL functions)
-        const row = {};
-        parsed.setParts.forEach((col, i) => {
-          row[col] = parsed.setValues[i];
-        });
-
-        const client = supabaseAdmin || supabase;
-        const { data, error } = await client
-          .from(parsed.table)
-          .update(row)
-          .match({ id: params[params.length - 1] }); // Assume last param is ID
-
-        if (error) throw error;
-        return { changes: 1 };
-      }
-    }
-
-    if (type === 'delete') {
-      const table = extractTableName(sql);
-      const id = params[0]; // Assume first param is ID
-
-      const client = supabaseAdmin || supabase;
-      const { data, error } = await client.from(table).delete().match({ id });
-
-      if (error) throw error;
-      return { changes: 1 };
-    }
-
-    // Fallback: use raw SQL via RPC
-    const { error } = await supabase.rpc('execute_sql', { query: sql, params });
     if (error) throw error;
+
+    // Check for error in response
+    if (data && typeof data === 'object' && data.error) {
+      throw new Error(data.error);
+    }
+
+    // Handle RETURNING clause results (array of inserted/updated rows)
+    if (Array.isArray(data) && data.length > 0) {
+      return {
+        lastInsertRowid: data[0].id,
+        changes: 1,
+      };
+    }
+
     return { changes: 1 };
   },
 

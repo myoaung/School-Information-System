@@ -2,6 +2,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
+const rateLimit = require('express-rate-limit');
 const { db } = require('../data');
 const { authMiddleware } = require('../middleware/auth');
 const { requirePermission } = require('../middleware/rbac');
@@ -10,6 +11,15 @@ const { sendResendEmail } = require('../services/notificationService');
 const { JWT_SECRET } = require('../config');
 
 const router = express.Router();
+
+// Rate limiter for resend-verification: 3 requests per hour per IP
+const verificationLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, // 1 hour
+  max: 3,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many verification requests. Please try again later.' },
+});
 
 // ─── Admin: List all registration periods ─────────────────────────
 router.get('/periods', authMiddleware, requirePermission('students', 'read'), async (req, res) => {
@@ -335,8 +345,8 @@ router.post('/submit', async (req, res) => {
       const salt = await bcrypt.genSalt(10);
       const hashedPassword = await bcrypt.hash(password, salt);
       const userResult = await txn.run(
-        'INSERT INTO users (email, password, name, role, phone) VALUES (?, ?, ?, ?, ?)',
-        [email, hashedPassword, name, 'student', phone || null]
+        'INSERT INTO users (email, password, name, role, phone, password_changed_at) VALUES (?, ?, ?, ?, ?, ?)',
+        [email, hashedPassword, name, 'student', phone || null, new Date().toISOString()]
       );
       userId = userResult.lastInsertRowid;
 
@@ -440,12 +450,13 @@ router.post('/submit', async (req, res) => {
       }
     });
 
-    // ── Generate verification token ──────────────────────────────
+    // ── Generate verification token (expires in 24 hours) ────────
     const verificationToken = crypto.randomBytes(32).toString('hex');
-    await db.run('UPDATE users SET email_verification_token = ? WHERE id = ?', [
-      verificationToken,
-      userId,
-    ]);
+    const tokenExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    await db.run(
+      'UPDATE users SET email_verification_token = ?, token_expires_at = ? WHERE id = ?',
+      [verificationToken, tokenExpiresAt, userId]
+    );
 
     // ── Send verification email ──────────────────────────────────
     const baseUrl =
@@ -501,14 +512,24 @@ router.get('/verify-email', async (req, res) => {
       return res.status(400).json({ error: 'Verification token is required' });
     }
 
-    const user = await db.get('SELECT id FROM users WHERE email_verification_token = ?', [token]);
+    const user = await db.get(
+      'SELECT id, token_expires_at FROM users WHERE email_verification_token = ?',
+      [token]
+    );
 
     if (!user) {
-      return res.status(400).json({ error: 'Invalid or expired verification token' });
+      return res.status(400).json({ error: 'Invalid verification token' });
+    }
+
+    // Check if token has expired (24-hour window)
+    if (user.token_expires_at && new Date(user.token_expires_at) < new Date()) {
+      return res.status(400).json({
+        error: 'Verification link expired. Please request a new one.',
+      });
     }
 
     await db.run(
-      'UPDATE users SET email_verified = 1, email_verification_token = NULL WHERE id = ?',
+      'UPDATE users SET email_verified = 1, email_verification_token = NULL, token_expires_at = NULL WHERE id = ?',
       [user.id]
     );
 
@@ -519,7 +540,7 @@ router.get('/verify-email', async (req, res) => {
 });
 
 // ─── Public: Resend verification email ──────────────────────────
-router.post('/resend-verification', async (req, res) => {
+router.post('/resend-verification', verificationLimiter, async (req, res) => {
   try {
     const { email } = req.body;
 
@@ -536,12 +557,13 @@ router.post('/resend-verification', async (req, res) => {
       });
     }
 
-    // Generate new token
+    // Generate new token (expires in 24 hours)
     const verificationToken = crypto.randomBytes(32).toString('hex');
-    await db.run('UPDATE users SET email_verification_token = ? WHERE id = ?', [
-      verificationToken,
-      user.id,
-    ]);
+    const tokenExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    await db.run(
+      'UPDATE users SET email_verification_token = ?, token_expires_at = ? WHERE id = ?',
+      [verificationToken, tokenExpiresAt, user.id]
+    );
 
     const baseUrl =
       process.env.CLIENT_URL || process.env.APP_URL || 'https://schoolhub-mm.vercel.app';

@@ -92,29 +92,50 @@ router.post('/', authMiddleware, requirePermission('teachers', 'create'), async 
     const salt = bcrypt.genSaltSync(10);
     const hashedPassword = bcrypt.hashSync(password, salt);
     const userResult = await db.run(
-      'INSERT INTO users (email, password, name, role) VALUES (?, ?, ?, ?)',
-      [email, hashedPassword, name, 'teacher']
+      'INSERT INTO users (email, password, name, role, password_changed_at) VALUES (?, ?, ?, ?, ?)',
+      [email, hashedPassword, name, 'teacher', new Date().toISOString()]
     );
     const userId = userResult.lastInsertRowid;
 
-    const countResult = await db.get('SELECT COUNT(*) as c FROM teachers');
-    const count = countResult.c;
-    const teacherId = `TCH-${new Date().getFullYear()}-${String(count + 1).padStart(3, '0')}`;
+    // Generate unique teacher ID with retry to handle concurrent requests
+    let teacherId;
+    const yearPrefix = `TCH-${new Date().getFullYear()}-`;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const maxRow = await db.get(
+        'SELECT teacher_id FROM teachers WHERE teacher_id LIKE ? ORDER BY id DESC LIMIT 1',
+        [`${yearPrefix}%`]
+      );
+      let nextNum = 1;
+      if (maxRow?.teacher_id) {
+        const match = maxRow.teacher_id.match(/(\d+)$/);
+        nextNum = match ? parseInt(match[1], 10) + 1 : 1;
+      }
+      teacherId = `${yearPrefix}${String(nextNum).padStart(3, '0')}`;
 
-    await db.run(
-      `
-      INSERT INTO teachers (user_id, teacher_id, phone, qualification, specialization, hire_date)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `,
-      [
-        userId,
-        teacherId,
-        phone || null,
-        qualification || null,
-        specialization || null,
-        hire_date || null,
-      ]
-    );
+      // UNIQUE constraint on teacher_id will catch duplicates — retry if needed
+      try {
+        await db.run(
+          `
+          INSERT INTO teachers (user_id, teacher_id, phone, qualification, specialization, hire_date)
+          VALUES (?, ?, ?, ?, ?, ?)
+        `,
+          [
+            userId,
+            teacherId,
+            phone || null,
+            qualification || null,
+            specialization || null,
+            hire_date || null,
+          ]
+        );
+        break; // Success — exit retry loop
+      } catch (insertErr) {
+        if (insertErr.message && insertErr.message.includes('UNIQUE constraint failed')) {
+          continue; // Duplicate — retry with next number
+        }
+        throw insertErr; // Non-duplicate error — rethrow
+      }
+    }
 
     res.status(201).json({
       message: 'Teacher created',

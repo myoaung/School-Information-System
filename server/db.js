@@ -185,6 +185,9 @@ function initDatabase() {
       phone TEXT,
       email_verified INTEGER DEFAULT 0,
       email_verification_token TEXT,
+      token_expires_at DATETIME,
+      must_change_password INTEGER DEFAULT 0,
+      password_changed_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
@@ -1083,6 +1086,9 @@ function initDatabase() {
           phone TEXT,
           email_verified INTEGER DEFAULT 0,
           email_verification_token TEXT,
+          token_expires_at DATETIME,
+          must_change_password INTEGER DEFAULT 0,
+          password_changed_at DATETIME DEFAULT CURRENT_TIMESTAMP,
           created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )
       `);
@@ -1127,6 +1133,14 @@ function initDatabase() {
   } catch {
     db.exec('ALTER TABLE users ADD COLUMN phone TEXT');
     console.log('Migration: added phone column to users');
+  }
+
+  // Migration: add password_changed_at to users if missing
+  try {
+    db.prepare('SELECT password_changed_at FROM users LIMIT 1').get();
+  } catch {
+    db.exec('ALTER TABLE users ADD COLUMN password_changed_at DATETIME DEFAULT CURRENT_TIMESTAMP');
+    console.log('Migration: added password_changed_at column to users');
   }
 
   // Migration: add grade_id and class_id to announcements if missing
@@ -1241,6 +1255,8 @@ function initDatabase() {
   try {
     db.exec(`ALTER TABLE users ADD COLUMN email_verified INTEGER DEFAULT 0`);
     db.exec(`ALTER TABLE users ADD COLUMN email_verification_token TEXT`);
+    db.exec(`ALTER TABLE users ADD COLUMN token_expires_at DATETIME`);
+    db.exec(`ALTER TABLE users ADD COLUMN must_change_password INTEGER DEFAULT 0`);
     console.log('Added email_verified columns to users table');
   } catch (e) {
     // Column already exists — ignore

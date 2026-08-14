@@ -49,8 +49,8 @@ router.post('/register', registerRules, async (req, res) => {
 
     // Insert user
     const result = await db.run(
-      'INSERT INTO users (email, password, name, role, phone) VALUES (?, ?, ?, ?, ?)',
-      [email, hashedPassword, name, role, phone || null]
+      'INSERT INTO users (email, password, name, role, phone, password_changed_at) VALUES (?, ?, ?, ?, ?, ?)',
+      [email, hashedPassword, name, role, phone || null, new Date().toISOString()]
     );
 
     // Generate token
@@ -130,10 +130,55 @@ router.post('/login', loginRules, async (req, res) => {
     res.json({
       message: 'Login successful',
       token,
+      must_change_password: !!user.must_change_password,
       user: { id: user.id, email: user.email, name: user.name, role: user.role },
     });
   } catch (err) {
     sendError(res, err, 'Login failed');
+  }
+});
+
+// Change password (for users with must_change_password flag)
+router.post('/change-password', authMiddleware, async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body;
+
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({ error: 'Current and new passwords are required' });
+    }
+
+    // Validate new password strength
+    if (
+      newPassword.length < 8 ||
+      !/[A-Z]/.test(newPassword) ||
+      !/[a-z]/.test(newPassword) ||
+      !/[0-9]/.test(newPassword)
+    ) {
+      return res.status(400).json({
+        error: 'New password must be at least 8 characters with uppercase, lowercase, and a number',
+      });
+    }
+
+    const user = await db.get('SELECT id, password FROM users WHERE id = ?', [req.user.id]);
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const validPassword = await bcrypt.compare(currentPassword, user.password);
+    if (!validPassword) {
+      return res.status(401).json({ error: 'Current password is incorrect' });
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    const hashedPassword = await bcrypt.hash(newPassword, salt);
+    await db.run(
+      'UPDATE users SET password = ?, must_change_password = 0, password_changed_at = ? WHERE id = ?',
+      [hashedPassword, new Date().toISOString(), user.id]
+    );
+
+    res.json({ message: 'Password changed successfully' });
+  } catch (err) {
+    sendError(res, err, 'Password change failed');
   }
 });
 
@@ -258,7 +303,11 @@ router.put('/password', authMiddleware, async (req, res) => {
     // Hash and update new password
     const salt = await bcrypt.genSalt(10);
     const hashedPassword = await bcrypt.hash(newPassword, salt);
-    await db.run('UPDATE users SET password = ? WHERE id = ?', [hashedPassword, userId]);
+    await db.run('UPDATE users SET password = ?, password_changed_at = ? WHERE id = ?', [
+      hashedPassword,
+      new Date().toISOString(),
+      userId,
+    ]);
 
     res.json({ message: 'Password changed successfully' });
   } catch (err) {

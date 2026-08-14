@@ -92,7 +92,7 @@ router.get('/me/export', authMiddleware, async (req, res) => {
 
     // Grades
     const grades = await db.all(
-      'SELECT gb.*, s.name as subject_name FROM gradebook gb LEFT JOIN subjects s ON gb.subject_id = s.id WHERE gb.student_id = ?',
+      'SELECT gb.*, c.title as course_title FROM gradebook gb LEFT JOIN courses c ON gb.course_id = c.id WHERE gb.student_id = ?',
       [userId]
     );
 
@@ -143,11 +143,10 @@ router.delete('/me/data', authMiddleware, async (req, res) => {
 
     // Anonymize user record (keep for referential integrity)
     const anonymousId = `deleted-${userId}-${Date.now()}`;
-    await db.run(`UPDATE users SET name = ?, email = ?, password = '[REDACTED]' WHERE id = ?`, [
-      `Deleted User ${userId}`,
-      `${anonymousId}@anon.local`,
-      userId,
-    ]);
+    await db.run(
+      `UPDATE users SET name = ?, email = ?, password = '[REDACTED]', password_changed_at = ? WHERE id = ?`,
+      [`Deleted User ${userId}`, `${anonymousId}@anon.local`, new Date().toISOString(), userId]
+    );
 
     // Anonymize student profile
     await db.run(
@@ -333,8 +332,8 @@ router.post('/', authMiddleware, requirePermission('students', 'create'), async 
     const salt = await bcrypt.genSalt(10);
     const hashedPassword = await bcrypt.hash(password, salt);
     const userResult = await db.run(
-      'INSERT INTO users (email, password, name, role) VALUES (?, ?, ?, ?)',
-      [email, hashedPassword, name, 'student']
+      'INSERT INTO users (email, password, name, role, password_changed_at) VALUES (?, ?, ?, ?, ?)',
+      [email, hashedPassword, name, 'student', new Date().toISOString()]
     );
     const userId = userResult.lastInsertRowid;
 
