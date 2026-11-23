@@ -35,3 +35,7 @@ home-page-check.png
 
 # Build output
 server/public/
+
+# Claude Code local state (not for public repo)
+.claude/settings.local.json
+.claude/config.json
