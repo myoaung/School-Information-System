@@ -1,5 +1,6 @@
 ---
 name: refactor-cleaner
+model: haiku
 description: Removes dead code and formats files for consistency.
 tools: Read, Write, Bash, Grep, Glob, Edit
 ---

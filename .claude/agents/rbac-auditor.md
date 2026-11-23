@@ -1,5 +1,6 @@
 ---
 name: rbac-auditor
+model: sonnet
 description: "Reviews API routes for deny-by-default RBAC violations. Flags any endpoint missing a role check. Read-only access (Read, Grep, Glob only — no Write/Edit)."
 tools: Read, Grep, Glob
 ---

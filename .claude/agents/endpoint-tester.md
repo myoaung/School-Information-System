@@ -1,5 +1,6 @@
 ---
 name: endpoint-tester
+model: haiku
 description: Hits API routes and checks status codes and response shapes.
 tools: Read, Write, Bash, Grep, Agent
 ---

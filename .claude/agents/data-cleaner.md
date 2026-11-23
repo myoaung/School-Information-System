@@ -1,5 +1,6 @@
 ---
 name: data-cleaner
+model: haiku
 description: Normalizes and de-duplicates CSV/JSON rows before reporting.
 tools: Read, Write, Bash, Grep, Glob, Edit, Agent
 ---

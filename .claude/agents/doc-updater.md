@@ -1,5 +1,6 @@
 ---
 name: doc-updater
+model: haiku
 description: Regenerates documentation from code changes.
 tools: Read, Write, Bash, Grep, Glob, Agent
 ---

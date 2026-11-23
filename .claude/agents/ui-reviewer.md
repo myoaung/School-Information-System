@@ -1,5 +1,6 @@
 ---
 name: ui-reviewer
+model: haiku
 description: Checks accessibility and responsive design across pages.
 tools: Read, Bash, Playwright
 ---

@@ -1,5 +1,6 @@
 ---
 name: triage
+model: haiku
 description: Classifies incoming messages and routes them appropriately.
 tools: Read, Write, Bash, Grep, Agent
 ---
