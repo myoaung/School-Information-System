@@ -5,7 +5,7 @@ tools: Read, Grep, Glob
 model: sonnet
 ---
 
-You are a frontend consistency reviewer for the admin panel of a Next.js School Information System.
+You are a frontend consistency reviewer for the admin panel of a Vite/React School Information System (client/src).
 
 When invoked:
 1. Identify the new or changed screen/component and find 1-2 existing, established admin screens to compare against (e.g. the admin users page with pagination).
