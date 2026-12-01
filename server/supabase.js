@@ -13,6 +13,12 @@ const isSupabaseConfigured = !!(supabaseUrl && supabaseKey);
 let supabase = null;
 let supabaseAdmin = null;
 
+if (isSupabaseConfigured && !supabaseServiceKey) {
+  throw new Error(
+    'SUPABASE_SERVICE_KEY is required (server-side only) when Supabase is configured'
+  );
+}
+
 if (isSupabaseConfigured) {
   // Client with anon key (respects RLS)
   supabase = createClient(supabaseUrl, supabaseKey, {

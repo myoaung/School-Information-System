@@ -529,7 +529,7 @@ router.get('/verify-email', async (req, res) => {
     }
 
     await db.run(
-      'UPDATE users SET email_verified = 1, email_verification_token = NULL, token_expires_at = NULL WHERE id = ?',
+      'UPDATE users SET email_verified = TRUE, email_verification_token = NULL, token_expires_at = NULL WHERE id = ?',
       [user.id]
     );
 

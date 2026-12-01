@@ -14,7 +14,7 @@
 
 const Database = require('better-sqlite3');
 const path = require('path');
-const { supabase, supabaseAdmin, isSupabaseConfigured } = require('./supabase');
+const { supabaseAdmin: supabase, isSupabaseConfigured } = require('./supabase');
 
 // ─── SQLite Setup ───────────────────────────────────────────────
 const DB_PATH =
@@ -139,11 +139,12 @@ const db = {
 
     // Supabase — use parameterized queries via RPC
     // SECURITY: Uses $1, $2 placeholders + params array — no string interpolation
-    // Automatically append RETURNING id to INSERT statements so callers get lastInsertRowid
+    // Automatically append RETURNING * to INSERT statements so callers get lastInsertRowid
+    // (`*` also works for tables that have no id column)
     const normalizedSql = sql.trim().replace(/\s+/g, ' ');
     const isInsert = /^INSERT\s+INTO/i.test(normalizedSql);
     const hasReturning = /\bRETURNING\b/i.test(normalizedSql);
-    const finalSql = isInsert && !hasReturning ? `${sql} RETURNING id` : sql;
+    const finalSql = isInsert && !hasReturning ? `${sql.replace(/;\s*$/, '')} RETURNING *` : sql;
     const paramQuery = this._toParamQuery(finalSql);
 
     const { data, error } = await supabase.rpc('execute_sql', {
@@ -158,15 +159,15 @@ const db = {
       throw new Error(data.error);
     }
 
-    // Handle RETURNING clause results (array of inserted/updated rows)
-    if (Array.isArray(data) && data.length > 0) {
+    // RETURNING statements give an array of rows; others give { success, changes }
+    if (Array.isArray(data)) {
       return {
-        lastInsertRowid: data[0].id,
-        changes: 1,
+        lastInsertRowid: data[0]?.id,
+        changes: data.length,
       };
     }
 
-    return { changes: 1 };
+    return { changes: data?.changes ?? 0 };
   },
 
   /**

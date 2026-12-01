@@ -1,6 +1,14 @@
 const request = require('supertest');
 const app = require('../index');
 const { db } = require('../data');
+const fs = require('fs');
+const path = require('path');
+
+it('uses PostgreSQL boolean literal when verifying email', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../routes/registration.js'), 'utf8');
+  expect(source).toContain('UPDATE users SET email_verified = TRUE');
+  expect(source).not.toContain('UPDATE users SET email_verified = 1');
+});
 
 describe('Auth API', () => {
   let token;
