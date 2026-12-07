@@ -35,3 +35,6 @@ home-page-check.png
 
 # Build output
 server/public/
+
+# Local Claude Code config (contains API key)
+.claude/config.json
