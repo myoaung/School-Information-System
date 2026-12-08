@@ -33,14 +33,14 @@ const en = {
   },
   home: {
     hero: {
-      title: 'Welcome to SchoolHub',
+      title: 'Welcome to Htoo Chon Private High School',
       subtitle:
         'Stay connected with your school community. Access announcements, class information, and more.',
       viewAnnouncements: 'View Announcements',
       getStarted: 'Get Started',
     },
     features: {
-      title: 'Why SchoolHub?',
+      title: 'Why Htoo Chon Private High School?',
       stayInformed: {
         title: 'Stay Informed',
         desc: 'Never miss an important announcement. All updates in one place.',
