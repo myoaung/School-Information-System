@@ -63,8 +63,11 @@ export default function ClassesPage() {
     if (statusFilter) url += `?status=${statusFilter}`;
     api
       .get(url)
-      .then((r) => setClasses(r.data.classes))
-      .catch(() => setError(t('classes.loadError')))
+      .then((r) => {
+        setError('');
+        setClasses(r.data.classes || []);
+      })
+      .catch((err) => setError(err.response?.data?.error || err.message || t('classes.loadError')))
       .finally(() => setLoading(false));
   };
 

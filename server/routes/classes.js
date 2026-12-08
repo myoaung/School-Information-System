@@ -7,6 +7,17 @@ const { sendError } = require('../utils/errorHandler');
 
 const router = express.Router();
 
+// Migration 022 creates this table, but older installations may not have run it yet.
+function isMissingClassSubjectTeachersTable(err) {
+  const message = String(err?.message || err || '').toLowerCase();
+  return (
+    message.includes('class_subject_teachers') &&
+    (message.includes('no such table') ||
+      message.includes('does not exist') ||
+      (message.includes('relation') && message.includes('not found')))
+  );
+}
+
 // Get all classes (public)
 router.get('/', async (req, res) => {
   try {
@@ -30,8 +41,7 @@ router.get('/', async (req, res) => {
 
     const whereClause = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
 
-    const classes = await db.all(
-      `
+    const classQuery = `
       SELECT c.*, u.name as teacher_name, g.name as grade_name, ay.name as year_name,
         (SELECT COUNT(*) FROM enrollments WHERE class_id = c.id) as student_count,
         (SELECT COUNT(*) FROM class_subject_teachers WHERE class_id = c.id) as total_subjects,
@@ -42,9 +52,31 @@ router.get('/', async (req, res) => {
       LEFT JOIN academic_years ay ON c.academic_year_id = ay.id
       ${whereClause}
       ORDER BY c.name
-    `,
-      params
-    );
+    `;
+
+    let classes;
+    try {
+      classes = await db.all(classQuery, params);
+    } catch (err) {
+      if (!isMissingClassSubjectTeachersTable(err)) throw err;
+
+      // Keep the core class listing available until the optional readiness migration runs.
+      classes = await db.all(
+        `
+        SELECT c.*, u.name as teacher_name, g.name as grade_name, ay.name as year_name,
+          (SELECT COUNT(*) FROM enrollments WHERE class_id = c.id) as student_count,
+          0 as total_subjects,
+          0 as assigned_teachers
+        FROM classes c
+        LEFT JOIN users u ON c.teacher_id = u.id
+        LEFT JOIN grades g ON c.grade_id = g.id
+        LEFT JOIN academic_years ay ON c.academic_year_id = ay.id
+        ${whereClause}
+        ORDER BY c.name
+      `,
+        params
+      );
+    }
 
     res.json({ classes });
   } catch (err) {
