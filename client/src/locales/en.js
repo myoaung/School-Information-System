@@ -24,10 +24,11 @@ const en = {
     quickLinks: 'Quick Links',
     contact: 'Contact',
     contactUs: 'Contact Us',
-    address: 'Htoo Chon Private High School',
-    cityState: 'Myanmar',
+    address:
+      'အမှတ် (၆၆၇-ခ)၊ အောင်ချမ်းသာ (၆) လမ်း၊ ဆင်ကန်ရပ်ကွက်၊ ကျောက်တန်းမြို့၊ ရန်ကုန်တိုင်းဒေသကြီး',
+    cityState: 'ရန်ကုန်တိုင်းဒေသကြီး၊ မြန်မာနိုင်ငံ',
     email: 'info@schoolhub.com',
-    phone: '09 123 456 789',
+    phone: '09 501 4472၊ 09 511 1423၊ 09 511 1425၊ 056 25 178',
     copyright: 'Htoo Chon Private High School. All rights reserved.',
   },
   home: {
