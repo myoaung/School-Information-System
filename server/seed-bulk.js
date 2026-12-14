@@ -186,7 +186,7 @@ console.log('Existing data loaded. Starting bulk seed...');
 // ── 1. USERS (teachers + students + parents) ────────────────────────────────
 
 const insertUser = db.prepare(
-  'INSERT INTO users (email, password, name, role, phone, email_verified) VALUES (?, ?, ?, ?, ?, 1)'
+  'INSERT INTO users (email, password, name, role, phone, email_verified, password_changed_at) VALUES (?, ?, ?, ?, ?, 1, ?)'
 );
 
 const newTeachers = [];
@@ -198,7 +198,14 @@ for (let i = 0; i < 20; i++) {
   const name = pick(maleNames) + ' ' + pick(lastNames);
   const email = `teacher${100 + i}@school.com`;
   try {
-    const r = insertUser.run(email, password, name, 'teacher', `09${randInt(10000000, 99999999)}`);
+    const r = insertUser.run(
+      email,
+      password,
+      name,
+      'teacher',
+      `09${randInt(10000000, 99999999)}`,
+      new Date().toISOString()
+    );
     newTeachers.push({ id: r.lastInsertRowid, name, email });
   } catch {}
 }
@@ -209,7 +216,14 @@ for (let i = 0; i < 70; i++) {
   const name = isMale ? pick(maleNames) : pick(femaleNames);
   const email = `student${100 + i}@school.com`;
   try {
-    const r = insertUser.run(email, password, name, 'student', `09${randInt(10000000, 99999999)}`);
+    const r = insertUser.run(
+      email,
+      password,
+      name,
+      'student',
+      `09${randInt(10000000, 99999999)}`,
+      new Date().toISOString()
+    );
     newStudents.push({ id: r.lastInsertRowid, name, email });
   } catch {}
 }
@@ -219,7 +233,14 @@ for (let i = 0; i < 20; i++) {
   const name = pick(maleNames) + ' (Parent)';
   const email = `parent${100 + i}@school.com`;
   try {
-    const r = insertUser.run(email, password, name, 'parent', `09${randInt(10000000, 99999999)}`);
+    const r = insertUser.run(
+      email,
+      password,
+      name,
+      'parent',
+      `09${randInt(10000000, 99999999)}`,
+      new Date().toISOString()
+    );
     newParents.push({ id: r.lastInsertRowid, name, email });
   } catch {}
 }

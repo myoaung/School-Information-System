@@ -16,11 +16,11 @@ function seedDatabase(db) {
     { email: 'student4@school.com', name: 'Hla Hla', role: 'student' },
   ];
   const insertUser = db.prepare(
-    'INSERT INTO users (email, password, name, role, email_verified) VALUES (?, ?, ?, ?, 1)'
+    'INSERT INTO users (email, password, name, role, email_verified, password_changed_at) VALUES (?, ?, ?, ?, 1, ?)'
   );
   const userIds = {};
   for (const u of users) {
-    const r = insertUser.run(u.email, password, u.name, u.role);
+    const r = insertUser.run(u.email, password, u.name, u.role, new Date().toISOString());
     userIds[u.email] = r.lastInsertRowid;
   }
 
@@ -861,7 +861,7 @@ function seedDatabase(db) {
     { email: 'parent2@school.com', name: 'U Hla (Parent)', role: 'parent' },
   ];
   for (const p of parentEmails) {
-    const r = insertUser.run(p.email, password, p.name, p.role);
+    const r = insertUser.run(p.email, password, p.name, p.role, new Date().toISOString());
     userIds[p.email] = r.lastInsertRowid;
   }
 

@@ -39,3 +39,8 @@ server/public/
 # Claude Code local state (not for public repo)
 .claude/settings.local.json
 .claude/config.json
+
+docs/.obsidian/
+
+__pycache__/
+*.pyc

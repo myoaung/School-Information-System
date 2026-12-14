@@ -171,6 +171,44 @@ function seedRBAC(db) {
   );
 }
 
+/**
+ * Ensure `users.password_changed_at` exists and is populated.
+ *
+ * SQLite rejects non-constant defaults (e.g. CURRENT_TIMESTAMP) in
+ * `ALTER TABLE ... ADD COLUMN`, so the column is added nullable with NO
+ * default. Existing rows are then backfilled from `created_at` — never from
+ * the current time, which would make every pre-existing session look like it
+ * was issued before a password change and log every user out.
+ *
+ * The backfill runs on every init because the RBAC role-check table rebuild
+ * above re-creates `users` without copying this column, leaving it NULL.
+ *
+ * @param {import('better-sqlite3').Database} db
+ */
+function ensurePasswordChangedAt(db) {
+  try {
+    db.prepare('SELECT password_changed_at FROM users LIMIT 1').get();
+  } catch {
+    db.exec('ALTER TABLE users ADD COLUMN password_changed_at DATETIME');
+    console.log('Migration: added password_changed_at column to users');
+  }
+
+  // Idempotent backfill: NULL means "password never changed since account creation".
+  // Only rows with a known created_at are backfilled; NULL created_at stays NULL
+  // so existing sessions are not revoked.
+  const backfilled = db
+    .prepare(
+      `UPDATE users
+         SET password_changed_at = created_at
+       WHERE password_changed_at IS NULL
+         AND created_at IS NOT NULL`
+    )
+    .run().changes;
+  if (backfilled > 0) {
+    console.log(`Migration: backfilled password_changed_at for ${backfilled} user(s)`);
+  }
+}
+
 function initDatabase() {
   const db = getDb();
 
@@ -1136,12 +1174,7 @@ function initDatabase() {
   }
 
   // Migration: add password_changed_at to users if missing
-  try {
-    db.prepare('SELECT password_changed_at FROM users LIMIT 1').get();
-  } catch {
-    db.exec('ALTER TABLE users ADD COLUMN password_changed_at DATETIME DEFAULT CURRENT_TIMESTAMP');
-    console.log('Migration: added password_changed_at column to users');
-  }
+  ensurePasswordChangedAt(db);
 
   // Migration: add grade_id and class_id to announcements if missing
   try {
@@ -1274,4 +1307,4 @@ function initDatabase() {
   console.log('Database initialized successfully');
 }
 
-module.exports = { getDb, initDatabase };
+module.exports = { getDb, initDatabase, ensurePasswordChangedAt };
