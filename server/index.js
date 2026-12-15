@@ -256,23 +256,43 @@ app.use('/api/workforce', workforceRoutes);
 app.use('/api/registration', registrationRoutes);
 
 // ── Health Check ──
-// SECURITY: Only expose minimal info — no deployment architecture details
+// SECURITY: public — no auth middleware. Only expose minimal info; never put
+// error details in the response body (log the real error server-side only).
+//
+// DB probe goes through db.get('SELECT 1 as ok'), the same path production
+// reads use: Supabase -> data.js all() -> execute_select RPC, SQLite ->
+// prepared statement.
+//
+// NOTE: if the boot guard in supabase.js throws, the process never starts, so
+// /api/health cannot report that case at all. The uptime monitor and the
+// Playwright smoke test cover it.
 app.get('/api/health', async (req, res) => {
+  // Minimal body: status + timestamp only. No environment, version, uptime or
+  // database detail — those leak deployment internals.
   const healthcheck = {
     status: 'ok',
     timestamp: new Date().toISOString(),
-    uptime: process.uptime(),
-    environment: NODE_ENV,
-    version: require('./package.json').version || '1.0.0',
   };
 
-  // Check database connectivity
+  // Short timeout: a hung DB must degrade to 503 fast, not pin the request.
+  const HEALTH_DB_TIMEOUT_MS = 4000;
+  let timeoutId;
   try {
-    await db.get('SELECT 1 as ok');
-    healthcheck.database = 'connected';
+    await Promise.race([
+      db.get('SELECT 1 as ok'),
+      new Promise((_, reject) => {
+        timeoutId = setTimeout(
+          () => reject(new Error(`health db check timed out after ${HEALTH_DB_TIMEOUT_MS}ms`)),
+          HEALTH_DB_TIMEOUT_MS
+        );
+      }),
+    ]);
   } catch (err) {
+    // Real error stays in server logs; body gets status only.
+    console.error('[health] database check failed:', err.message);
     healthcheck.status = 'degraded';
-    healthcheck.database = 'disconnected';
+  } finally {
+    clearTimeout(timeoutId);
   }
 
   const statusCode = healthcheck.status === 'ok' ? 200 : 503;
