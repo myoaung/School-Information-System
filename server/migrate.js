@@ -13,11 +13,19 @@ const path = require('path');
 const { supabaseAdmin, isSupabaseConfigured } = require('./supabase');
 const { ensureBucket } = require('./storage');
 
+/**
+ * Run all migrations in server/migrations/.
+ *
+ * @returns {Promise<'ok'|'failed'|'skipped'>}
+ *   'ok'      — every statement succeeded (or was skipped as already exists)
+ *   'failed'  — at least one SQL error; caller must exit non-zero
+ *   'skipped' — Supabase not configured (local SQLite), nothing to run
+ */
 async function runMigrations() {
   if (!isSupabaseConfigured) {
     console.log('❌ Supabase not configured. Set SUPABASE_URL and SUPABASE_ANON_KEY in .env');
     console.log('   Using local SQLite instead.');
-    return false;
+    return 'skipped';
   }
 
   console.log('🚀 Running Supabase migrations...\n');
@@ -36,6 +44,7 @@ async function runMigrations() {
 
   // Determine active dialect (Supabase = postgres, otherwise sqlite)
   const activeDialect = isSupabaseConfigured ? 'postgres' : 'sqlite';
+  let failedStatements = 0;
 
   for (const file of files) {
     const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
@@ -58,6 +67,7 @@ async function runMigrations() {
     }
 
     console.log(`📄 Running: ${file}`);
+    const failuresBeforeFile = failedStatements;
 
     try {
       // Split by semicolons — but respect parentheses so CHECK(...) doesn't split mid-constraint
@@ -88,18 +98,28 @@ async function runMigrations() {
               console.log(`   ⏭️  Skipped (already exists)`);
             } else {
               console.error(`   ⚠️  Error: ${errMsg}`);
+              failedStatements++;
             }
           }
         }
       }
 
-      console.log(`   ✅ Done\n`);
+      if (failedStatements === failuresBeforeFile) {
+        console.log(`   ✅ Done\n`);
+      } else {
+        console.log(`   ⚠️  Completed with errors\n`);
+      }
     } catch (err) {
       console.error(`   ❌ Failed: ${err.message}\n`);
+      failedStatements++;
     }
   }
 
-  return true;
+  if (failedStatements > 0) {
+    console.error(`❌ Migration failed: ${failedStatements} statement(s) errored`);
+    return 'failed';
+  }
+  return 'ok';
 }
 
 async function seedData() {
@@ -253,16 +273,21 @@ async function main() {
 
   if (args.includes('--reset')) {
     await resetDatabase();
-    await runMigrations();
-    if (args.includes('--seed')) {
+    const result = await runMigrations();
+    if (result === 'failed') process.exitCode = 1;
+    if (result === 'ok' && args.includes('--seed')) {
       await seedData();
     }
   } else {
-    const success = await runMigrations();
-    if (success && args.includes('--seed')) {
+    const result = await runMigrations();
+    if (result === 'failed') process.exitCode = 1;
+    if (result === 'ok' && args.includes('--seed')) {
       await seedData();
     }
   }
 }
 
-main().catch(console.error);
+main().catch((err) => {
+  console.error(err);
+  process.exitCode = 1;
+});
