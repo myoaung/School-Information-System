@@ -38,21 +38,52 @@ function decodeJwtPayload(token) {
 /**
  * Validate SUPABASE_SERVICE_KEY without ever emitting the key material.
  *
- * - JWT form (legacy `eyJ...`): the payload `role` must be `service_role`.
- * - Opaque form (`sb_secret_...` / unknown): role check is impossible, so we
- *   only prove it is not a byte-for-byte copy of SUPABASE_ANON_KEY.
+ * Accepted forms:
+ * - `sb_secret_...`  — new opaque secret key (not a JWT).
+ * - legacy JWT (`eyJ...`) — payload `role` must be `service_role`.
+ *
+ * Rejected forms:
+ * - `sb_publishable_...` — client-side publishable key, never a service key.
+ * - any other opaque string — unrecognized format.
+ * - a legacy JWT with role `anon` / `authenticated` (or any non-service role).
+ *
+ * The failure `reason` never contains the key: at most the format prefix.
  *
  * @param {unknown} serviceKey
  * @param {unknown} anonKey
- * @returns {{ok: boolean, checked: 'role'|'not-a-jwt'|'missing', reason?: string}}
+ * @returns {{ok: boolean, checked: 'secret'|'legacy-jwt'|'publishable'|'unknown-format'|'role'|'missing', keyType?: 'secret'|'legacy-jwt', reason?: string}}
  */
 function validateServiceKey(serviceKey, anonKey) {
   if (typeof serviceKey !== 'string' || serviceKey.length === 0) {
     return { ok: false, checked: 'missing', reason: 'SUPABASE_SERVICE_KEY is not set' };
   }
 
-  const payload = decodeJwtPayload(serviceKey);
+  const isSameAsAnon = typeof anonKey === 'string' && anonKey.length > 0 && serviceKey === anonKey;
 
+  // New opaque secret key: role is carried by the key itself, not a JWT claim.
+  if (serviceKey.startsWith('sb_secret_')) {
+    if (isSameAsAnon) {
+      return {
+        ok: false,
+        checked: 'secret',
+        reason: 'SUPABASE_SERVICE_KEY is identical to SUPABASE_ANON_KEY',
+      };
+    }
+    return { ok: true, checked: 'secret', keyType: 'secret' };
+  }
+
+  // Publishable key in the service slot: a client-side key, rejected loudly.
+  if (serviceKey.startsWith('sb_publishable_')) {
+    return {
+      ok: false,
+      checked: 'publishable',
+      reason:
+        'SUPABASE_SERVICE_KEY starts with "sb_publishable_" — that is a ' +
+        'publishable (client-side) key, not a secret key',
+    };
+  }
+
+  const payload = decodeJwtPayload(serviceKey);
   if (payload) {
     if (payload.role !== 'service_role') {
       return {
@@ -64,19 +95,34 @@ function validateServiceKey(serviceKey, anonKey) {
           '" — expected "service_role"',
       };
     }
-    return { ok: true, checked: 'role' };
+    return { ok: true, checked: 'legacy-jwt', keyType: 'legacy-jwt' };
   }
 
-  // Not a JWT (sb_secret_ format or other opaque key): role is unknowable,
-  // so the only thing we can prove is that it is not the anon key.
-  if (typeof anonKey === 'string' && anonKey.length > 0 && serviceKey === anonKey) {
-    return {
-      ok: false,
-      checked: 'not-a-jwt',
-      reason: 'SUPABASE_SERVICE_KEY is identical to SUPABASE_ANON_KEY',
-    };
-  }
-  return { ok: true, checked: 'not-a-jwt' };
+  // Neither sb_secret_ nor a JWT: unknown format. Report the shape, not the
+  // value — first 10 chars only (prefix), which is safe for diagnostics.
+  const prefix = serviceKey.slice(0, 10);
+  return {
+    ok: false,
+    checked: 'unknown-format',
+    reason:
+      'SUPABASE_SERVICE_KEY is not a recognized key format (expected ' +
+      '"sb_secret_..." or a legacy JWT), starts with "' +
+      prefix +
+      '"',
+  };
+}
+
+/**
+ * Key type for /api/health: 'secret' | 'legacy-jwt' | null.
+ * Never returns any part of the key itself.
+ *
+ * @param {unknown} serviceKey
+ * @param {unknown} anonKey
+ * @returns {'secret'|'legacy-jwt'|null}
+ */
+function serviceKeyType(serviceKey, anonKey) {
+  const verdict = validateServiceKey(serviceKey, anonKey);
+  return verdict.ok && verdict.keyType ? verdict.keyType : null;
 }
 
 /**
@@ -165,4 +211,5 @@ module.exports = {
   // Exported for unit tests and for migrate.js / tooling to re-check.
   decodeJwtPayload,
   validateServiceKey,
+  serviceKeyType,
 };

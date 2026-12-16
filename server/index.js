@@ -13,7 +13,7 @@ const rateLimit = require('express-rate-limit');
 const { initDatabase } = require('./db');
 const { db } = require('./data');
 const { NODE_ENV } = require('./config');
-const { isSupabaseConfigured } = require('./supabase');
+const { isSupabaseConfigured, serviceKeyType } = require('./supabase');
 
 // Import routes
 const authRoutes = require('./routes/auth');
@@ -138,28 +138,33 @@ if (NODE_ENV !== 'test') {
 }
 
 // ── Rate Limiting ──
-// Global API limiter — prevents brute-force across all routes
-const globalLimiter =
-  process.env.NODE_ENV === 'test'
-    ? (req, res, next) => next()
-    : rateLimit({
-        windowMs: 15 * 60 * 1000, // 15 minutes
-        max: 200,
-        standardHeaders: true,
-        legacyHeaders: false,
-        message: { error: 'Too many requests. Please try again later.' },
-      });
+// Skipped for unit tests (NODE_ENV=test) and for Playwright E2E runs
+// (E2E=1, set by playwright.config.js): the suite performs a login plus
+// token revalidation on every test, which exhausts the 20-attempt auth
+// window and cascades into login failures. Production never sets E2E.
+const skipRateLimit = process.env.NODE_ENV === 'test' || process.env.E2E === '1';
+const noopLimiter = (req, res, next) => next();
 
-const authLimiter =
-  process.env.NODE_ENV === 'test'
-    ? (req, res, next) => next()
-    : rateLimit({
-        windowMs: 15 * 60 * 1000,
-        max: 20,
-        standardHeaders: true,
-        legacyHeaders: false,
-        message: { error: 'Too many attempts. Please try again in 15 minutes.' },
-      });
+// Global API limiter — prevents brute-force across all routes
+const globalLimiter = skipRateLimit
+  ? noopLimiter
+  : rateLimit({
+      windowMs: 15 * 60 * 1000, // 15 minutes
+      max: 200,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: { error: 'Too many requests. Please try again later.' },
+    });
+
+const authLimiter = skipRateLimit
+  ? noopLimiter
+  : rateLimit({
+      windowMs: 15 * 60 * 1000,
+      max: 20,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: { error: 'Too many attempts. Please try again in 15 minutes.' },
+    });
 
 const contactLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hour
@@ -267,11 +272,14 @@ app.use('/api/registration', registrationRoutes);
 // /api/health cannot report that case at all. The uptime monitor and the
 // Playwright smoke test cover it.
 app.get('/api/health', async (req, res) => {
-  // Minimal body: status + timestamp only. No environment, version, uptime or
-  // database detail — those leak deployment internals.
+  // Minimal body: status + timestamp + service key type. No environment,
+  // version, uptime or database detail — those leak deployment internals.
+  // serviceKeyType is 'secret' | 'legacy-jwt' | null and never contains any
+  // part of the key itself.
   const healthcheck = {
     status: 'ok',
     timestamp: new Date().toISOString(),
+    serviceKeyType: serviceKeyType(process.env.SUPABASE_SERVICE_KEY, process.env.SUPABASE_ANON_KEY),
   };
 
   // Short timeout: a hung DB must degrade to 503 fast, not pin the request.

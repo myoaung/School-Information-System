@@ -1,4 +1,4 @@
-const { decodeJwtPayload, validateServiceKey } = require('../supabase');
+const { decodeJwtPayload, validateServiceKey, serviceKeyType } = require('../supabase');
 
 // Build a structurally valid JWT. Signature is never checked by the guard, so
 // the third segment is a placeholder — no real secret is involved anywhere.
@@ -53,40 +53,58 @@ describe('decodeJwtPayload', () => {
 });
 
 describe('validateServiceKey', () => {
-  it('accepts a service_role JWT', () => {
-    expect(validateServiceKey(SERVICE_JWT, ANON_JWT)).toEqual({
+  it('accepts an sb_secret_ key as a service-level key', () => {
+    expect(validateServiceKey(OPAQUE_SERVICE, OPAQUE_ANON)).toEqual({
       ok: true,
-      checked: 'role',
+      checked: 'secret',
+      keyType: 'secret',
     });
   });
 
-  it('rejects an anon JWT', () => {
-    const verdict = validateServiceKey(ANON_JWT, ANON_JWT);
+  it('rejects an sb_publishable_ key with a clear error', () => {
+    const verdict = validateServiceKey(OPAQUE_ANON, OPAQUE_ANON);
     expect(verdict.ok).toBe(false);
-    expect(verdict.checked).toBe('role');
-    expect(verdict.reason).toContain('"anon"');
-    expect(verdict.reason).toContain('service_role');
+    expect(verdict.checked).toBe('publishable');
+    expect(verdict.reason).toContain('sb_publishable_');
+    expect(verdict.reason).toContain('not a secret key');
+  });
+
+  it('accepts a legacy service_role JWT', () => {
+    expect(validateServiceKey(SERVICE_JWT, ANON_JWT)).toEqual({
+      ok: true,
+      checked: 'legacy-jwt',
+      keyType: 'legacy-jwt',
+    });
+  });
+
+  it('rejects a legacy JWT with role anon or authenticated', () => {
+    const anonVerdict = validateServiceKey(ANON_JWT, ANON_JWT);
+    expect(anonVerdict.ok).toBe(false);
+    expect(anonVerdict.checked).toBe('role');
+    expect(anonVerdict.reason).toContain('"anon"');
+    expect(anonVerdict.reason).toContain('service_role');
+
+    const authenticated = makeJwt({ role: 'authenticated' });
+    const authVerdict = validateServiceKey(authenticated, ANON_JWT);
+    expect(authVerdict.ok).toBe(false);
+    expect(authVerdict.checked).toBe('role');
+    expect(authVerdict.reason).toContain('"authenticated"');
   });
 
   it('rejects a JWT carrying any other role', () => {
-    const authenticated = makeJwt({ role: 'authenticated' });
-    const verdict = validateServiceKey(authenticated, ANON_JWT);
+    const verdict = validateServiceKey(makeJwt({ role: 'other' }), ANON_JWT);
     expect(verdict.ok).toBe(false);
-    expect(verdict.reason).toContain('"authenticated"');
+    expect(verdict.reason).toContain('"other"');
   });
 
-  it('accepts a non-JWT key that differs from the anon key', () => {
-    expect(validateServiceKey(OPAQUE_SERVICE, OPAQUE_ANON)).toEqual({
-      ok: true,
-      checked: 'not-a-jwt',
-    });
-  });
-
-  it('rejects a non-JWT key identical to the anon key', () => {
-    const verdict = validateServiceKey(OPAQUE_ANON, OPAQUE_ANON);
+  it('rejects an unrecognized opaque key format', () => {
+    const verdict = validateServiceKey('random-opaque-string-not-a-jwt', ANON_JWT);
     expect(verdict.ok).toBe(false);
-    expect(verdict.checked).toBe('not-a-jwt');
-    expect(verdict.reason).toContain('identical to SUPABASE_ANON_KEY');
+    expect(verdict.checked).toBe('unknown-format');
+    expect(verdict.reason).toContain('not a recognized key format');
+    // Only the first 10 chars may appear.
+    expect(verdict.reason).toContain('random-op');
+    expect(verdict.reason).not.toContain('random-opaque-string-not-a-jwt');
   });
 
   it('rejects a missing key', () => {
@@ -99,7 +117,7 @@ describe('validateServiceKey', () => {
   });
 
   it('never echoes the key material in the failure reason', () => {
-    const keys = [ANON_JWT, OPAQUE_ANON, OPAQUE_SERVICE, SERVICE_JWT];
+    const keys = [ANON_JWT, OPAQUE_ANON, OPAQUE_SERVICE, SERVICE_JWT, 'mystery-key'];
     for (const key of keys) {
       const verdict = validateServiceKey(key, ANON_JWT);
       expect(verdict.reason || '').not.toContain(key);
@@ -107,5 +125,22 @@ describe('validateServiceKey', () => {
       const segment = key.split('.')[1];
       if (segment) expect(verdict.reason || '').not.toContain(segment);
     }
+  });
+});
+
+describe('serviceKeyType', () => {
+  it('reports secret for an sb_secret_ key', () => {
+    expect(serviceKeyType(OPAQUE_SERVICE, OPAQUE_ANON)).toBe('secret');
+  });
+
+  it('reports legacy-jwt for a service_role JWT', () => {
+    expect(serviceKeyType(SERVICE_JWT, ANON_JWT)).toBe('legacy-jwt');
+  });
+
+  it('reports null for missing, publishable, or invalid keys', () => {
+    expect(serviceKeyType(undefined, ANON_JWT)).toBeNull();
+    expect(serviceKeyType(OPAQUE_ANON, OPAQUE_ANON)).toBeNull();
+    expect(serviceKeyType(ANON_JWT, ANON_JWT)).toBeNull();
+    expect(serviceKeyType('mystery-key', ANON_JWT)).toBeNull();
   });
 });

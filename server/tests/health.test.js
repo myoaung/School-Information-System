@@ -8,7 +8,7 @@ describe('Health Check', () => {
     expect(res.body.status).toBe('ok');
     expect(res.body).toHaveProperty('timestamp');
     // Minimal body only — no deployment internals.
-    expect(Object.keys(res.body).sort()).toEqual(['status', 'timestamp']);
+    expect(Object.keys(res.body).sort()).toEqual(['serviceKeyType', 'status', 'timestamp']);
     expect(res.body).not.toHaveProperty('environment');
     expect(res.body).not.toHaveProperty('version');
     expect(res.body).not.toHaveProperty('uptime');
@@ -24,7 +24,7 @@ describe('Health Check', () => {
       const res = await request(app).get('/api/health');
       expect(res.status).toBe(503);
       expect(res.body.status).toBe('degraded');
-      expect(Object.keys(res.body).sort()).toEqual(['status', 'timestamp']);
+      expect(Object.keys(res.body).sort()).toEqual(['serviceKeyType', 'status', 'timestamp']);
       // Error detail must stay server-side.
       expect(JSON.stringify(res.body)).not.toContain('ECONNREFUSED');
       expect(JSON.stringify(res.body)).not.toContain('10.0.0.1');
@@ -41,7 +41,7 @@ describe('Health Check', () => {
       const res = await request(app).get('/api/health');
       expect(res.status).toBe(503);
       expect(res.body.status).toBe('degraded');
-      expect(Object.keys(res.body).sort()).toEqual(['status', 'timestamp']);
+      expect(Object.keys(res.body).sort()).toEqual(['serviceKeyType', 'status', 'timestamp']);
     } finally {
       spy.mockRestore();
     }
