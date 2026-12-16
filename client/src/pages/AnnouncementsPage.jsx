@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTranslation } from '../context/LanguageContext';
 import api from '../services/api';
-import { toast } from 'sonner';
 
 export default function AnnouncementsPage() {
   const { t } = useTranslation();
@@ -11,6 +10,7 @@ export default function AnnouncementsPage() {
   const [announcements, setAnnouncements] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [filtersError, setFiltersError] = useState('');
   const [filterGrade, setFilterGrade] = useState('');
   const [filterClass, setFilterClass] = useState('');
   const [grades, setGrades] = useState([]);
@@ -31,21 +31,23 @@ export default function AnnouncementsPage() {
       .finally(() => setLoading(false));
   };
 
-  useEffect(() => {
-    fetchAnnouncements();
-    // Load grades and classes for filters
-    api
-      .get('/curriculum')
-      .then((r) => {
+  // Filter options section (grades + classes) — own error + retry, independent
+  // of the announcements list section.
+  const fetchFilters = () => {
+    setFiltersError('');
+    Promise.all([
+      api.get('/curriculum').then((r) => {
         const allGrades = [];
         r.data.levels?.forEach((l) => l.grades?.forEach((g) => allGrades.push(g)));
         setGrades(allGrades);
-      })
-      .catch(() => toast.error('Failed to load grades'));
-    api
-      .get('/classes')
-      .then((r) => setClasses(r.data.classes || r.data || []))
-      .catch(() => toast.error('Failed to load classes'));
+      }),
+      api.get('/classes').then((r) => setClasses(r.data.classes || r.data || [])),
+    ]).catch(() => setFiltersError(t('announcements.loadError')));
+  };
+
+  useEffect(() => {
+    fetchAnnouncements();
+    fetchFilters();
   }, []);
 
   useEffect(() => {
@@ -262,8 +264,26 @@ export default function AnnouncementsPage() {
       </div>
 
       {error && (
-        <div className="bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 px-4 py-3 rounded-xl mb-6 text-sm">
-          {error}
+        <div className="flex items-center justify-between gap-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 px-4 py-3 rounded-xl mb-6 text-sm">
+          <span>{error}</span>
+          <button
+            onClick={fetchAnnouncements}
+            className="shrink-0 px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-medium cursor-pointer"
+          >
+            {t('common.retry')}
+          </button>
+        </div>
+      )}
+
+      {filtersError && (
+        <div className="flex items-center justify-between gap-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 px-4 py-3 rounded-xl mb-6 text-sm">
+          <span>{filtersError}</span>
+          <button
+            onClick={fetchFilters}
+            className="shrink-0 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-medium cursor-pointer"
+          >
+            {t('common.retry')}
+          </button>
         </div>
       )}
 
@@ -326,7 +346,7 @@ export default function AnnouncementsPage() {
             </div>
           ))}
         </div>
-      ) : (
+      ) : error ? null : (
         <div className="text-center py-16 bg-white dark:bg-gray-900 rounded-2xl shadow-md shadow-purple-100/50">
           <svg
             className="w-12 h-12 text-purple-300 dark:text-purple-600 mx-auto mb-3"

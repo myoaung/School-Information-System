@@ -40,6 +40,7 @@ export default function ClassesPage() {
   const [academicYears, setAcademicYears] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [metaError, setMetaError] = useState('');
   const [showModal, setShowModal] = useState(false);
   const [editClass, setEditClass] = useState(null);
   const [deleteId, setDeleteId] = useState(null);
@@ -79,28 +80,27 @@ export default function ClassesPage() {
       .catch(() => setAvailableGrades([]));
   };
 
+  // Admin metadata section (teachers, grades, academic years) — own error +
+  // retry so a failure here does not take down the classes list section.
+  const fetchMeta = () => {
+    if (!isAdmin) return;
+    setMetaError('');
+    Promise.all([
+      api.get('/teachers').then((r) => setTeachers(r.data.teachers || [])),
+      api.get('/curriculum').then((r) => {
+        setGrades(r.data.grades || []);
+        setAcademicYears(r.data.academic_years || []);
+      }),
+      // Also fetch academic years separately
+      api.get('/academic').then((r) => {
+        if (r.data.academic_years) setAcademicYears(r.data.academic_years);
+      }),
+    ]).catch(() => setMetaError(t('classes.loadError')));
+  };
+
   useEffect(() => {
     fetchClasses();
-    if (isAdmin) {
-      api
-        .get('/teachers')
-        .then((r) => setTeachers(r.data.teachers || []))
-        .catch(() => {});
-      api
-        .get('/curriculum')
-        .then((r) => {
-          setGrades(r.data.grades || []);
-          setAcademicYears(r.data.academic_years || []);
-        })
-        .catch(() => {});
-      // Also fetch academic years separately
-      api
-        .get('/academic')
-        .then((r) => {
-          if (r.data.academic_years) setAcademicYears(r.data.academic_years);
-        })
-        .catch(() => {});
-    }
+    fetchMeta();
   }, [statusFilter]);
 
   const openCreate = () => {
@@ -222,8 +222,26 @@ export default function ClassesPage() {
       </div>
 
       {error && (
-        <div className="bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 px-4 py-3 rounded-xl mb-6 text-sm">
-          {error}
+        <div className="flex items-center justify-between gap-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 px-4 py-3 rounded-xl mb-6 text-sm">
+          <span>{error}</span>
+          <button
+            onClick={fetchClasses}
+            className="shrink-0 px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-medium cursor-pointer"
+          >
+            {t('common.retry')}
+          </button>
+        </div>
+      )}
+
+      {isAdmin && metaError && (
+        <div className="flex items-center justify-between gap-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 px-4 py-3 rounded-xl mb-6 text-sm">
+          <span>{metaError}</span>
+          <button
+            onClick={fetchMeta}
+            className="shrink-0 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-medium cursor-pointer"
+          >
+            {t('common.retry')}
+          </button>
         </div>
       )}
 
@@ -385,7 +403,7 @@ export default function ClassesPage() {
             );
           })}
         </div>
-      ) : (
+      ) : error ? null : (
         <div className="text-center py-16 bg-white dark:bg-gray-900 rounded-2xl shadow-md shadow-purple-100/50">
           <svg
             className="w-12 h-12 text-purple-300 mx-auto mb-3"

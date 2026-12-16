@@ -175,6 +175,7 @@ const en = {
     save: 'Save',
     delete: 'Delete',
     confirm: 'Confirm',
+    retry: 'Retry',
     role: { student: 'Student', teacher: 'Teacher', admin: 'Admin', parent: 'Parent' },
     fontSize: { sm: 'A', md: 'A', lg: 'A', label: 'Font size' },
   },

@@ -175,6 +175,7 @@ const mm = {
     save: 'သိမ်းဆည်းရန်',
     delete: 'ဖျက်ရန်',
     confirm: 'အတည်ပြုရန်',
+    retry: 'ပြန်ကြိုးစားပါ',
     role: { student: 'ကျောင်းသား', teacher: 'ဆရာ', admin: 'အက်ဒမင်', parent: 'မိဘ' },
     fontSize: { sm: 'က', md: 'က', lg: 'က', label: 'စာလုံးအရွယ်' },
   },

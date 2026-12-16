@@ -13,6 +13,7 @@ export default function CurriculumPage() {
   const [academicYears, setAcademicYears] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [yearsError, setYearsError] = useState('');
   const [selectedLevel, setSelectedLevel] = useState('all');
   const [selectedGrade, setSelectedGrade] = useState(null);
   const [selectedYear, setSelectedYear] = useState('');
@@ -57,13 +58,19 @@ export default function CurriculumPage() {
     fetchCurriculum();
   }, [selectedYear]);
 
+  // Academic-year selector section — own error + retry, independent of the
+  // curriculum grid section.
+  const fetchYears = () => {
+    if (!isAdmin) return;
+    setYearsError('');
+    api
+      .get('/academic/years')
+      .then((r) => setAcademicYears(r.data.years || []))
+      .catch(() => setYearsError(t('curriculum.loadError')));
+  };
+
   useEffect(() => {
-    if (isAdmin) {
-      api
-        .get('/academic/years')
-        .then((r) => setAcademicYears(r.data.years || []))
-        .catch(() => {});
-    }
+    fetchYears();
   }, [isAdmin]);
 
   const showToast = (msg) => {
@@ -185,8 +192,26 @@ export default function CurriculumPage() {
       </p>
 
       {error && (
-        <div className="bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 px-4 py-3 rounded-xl mb-6 text-sm">
-          {error}
+        <div className="flex items-center justify-between gap-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 px-4 py-3 rounded-xl mb-6 text-sm">
+          <span>{error}</span>
+          <button
+            onClick={fetchCurriculum}
+            className="shrink-0 px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-medium cursor-pointer"
+          >
+            {t('common.retry')}
+          </button>
+        </div>
+      )}
+
+      {isAdmin && yearsError && (
+        <div className="flex items-center justify-between gap-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 px-4 py-3 rounded-xl mb-4 text-sm">
+          <span>{yearsError}</span>
+          <button
+            onClick={fetchYears}
+            className="shrink-0 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-medium cursor-pointer"
+          >
+            {t('common.retry')}
+          </button>
         </div>
       )}
 
@@ -390,7 +415,7 @@ export default function CurriculumPage() {
           </div>
         ))}
       </div>
-      {filtered.length === 0 && (
+      {filtered.length === 0 && !error && (
         <div className="text-center py-16 bg-white dark:bg-gray-900 rounded-2xl">
           <p className="text-purple-500 dark:text-purple-400">{t('curriculum.noData')}</p>
         </div>
