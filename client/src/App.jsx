@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster } from 'sonner';
 import { AuthProvider } from './context/AuthContext';
 import { FontProvider } from './context/FontContext';
@@ -442,6 +442,11 @@ function App() {
                         </ProtectedRoute>
                       }
                     />
+                    {/* No catch-all previously: unknown URLs rendered a blank
+                        page. Redirect home so bad links (and probes of routes
+                        that do not exist, e.g. /documents/admin) land somewhere
+                        real instead of a white screen. */}
+                    <Route path="*" element={<Navigate to="/" replace />} />
                   </Routes>
                 </Suspense>
               </main>

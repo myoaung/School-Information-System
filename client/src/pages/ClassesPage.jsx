@@ -427,10 +427,14 @@ export default function ClassesPage() {
       >
         <form onSubmit={handleSave} className="space-y-3">
           <div>
-            <label className="block text-sm font-medium text-purple-700 dark:text-purple-300 mb-1">
+            <label
+              htmlFor="class-name"
+              className="block text-sm font-medium text-purple-700 dark:text-purple-300 mb-1"
+            >
               Class Name *
             </label>
             <input
+              id="class-name"
               type="text"
               required
               value={form.name}
@@ -441,10 +445,14 @@ export default function ClassesPage() {
           </div>
           <div className="grid grid-cols-3 gap-3">
             <div>
-              <label className="block text-sm font-medium text-purple-700 dark:text-purple-300 mb-1">
+              <label
+                htmlFor="class-grade"
+                className="block text-sm font-medium text-purple-700 dark:text-purple-300 mb-1"
+              >
                 Grade
               </label>
               <select
+                id="class-grade"
                 value={form.grade_id}
                 onChange={(e) => setForm({ ...form, grade_id: e.target.value })}
                 className="w-full px-3 py-2 border border-purple-200 dark:border-gray-700 rounded-lg text-sm bg-white dark:bg-gray-800 cursor-pointer"
@@ -463,10 +471,14 @@ export default function ClassesPage() {
               )}
             </div>
             <div>
-              <label className="block text-sm font-medium text-purple-700 dark:text-purple-300 mb-1">
+              <label
+                htmlFor="class-section"
+                className="block text-sm font-medium text-purple-700 dark:text-purple-300 mb-1"
+              >
                 Section
               </label>
               <select
+                id="class-section"
                 value={form.section}
                 onChange={(e) => setForm({ ...form, section: e.target.value })}
                 className="w-full px-3 py-2 border border-purple-200 dark:border-gray-700 rounded-lg text-sm bg-white dark:bg-gray-800 cursor-pointer"
@@ -479,10 +491,14 @@ export default function ClassesPage() {
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-purple-700 dark:text-purple-300 mb-1">
+              <label
+                htmlFor="class-capacity"
+                className="block text-sm font-medium text-purple-700 dark:text-purple-300 mb-1"
+              >
                 Capacity
               </label>
               <input
+                id="class-capacity"
                 type="number"
                 min="1"
                 max="100"
@@ -493,10 +509,14 @@ export default function ClassesPage() {
             </div>
           </div>
           <div>
-            <label className="block text-sm font-medium text-purple-700 dark:text-purple-300 mb-1">
+            <label
+              htmlFor="class-year"
+              className="block text-sm font-medium text-purple-700 dark:text-purple-300 mb-1"
+            >
               Academic Year
             </label>
             <select
+              id="class-year"
               value={form.academic_year_id}
               onChange={(e) => {
                 const yearId = e.target.value;
@@ -514,10 +534,14 @@ export default function ClassesPage() {
             </select>
           </div>
           <div>
-            <label className="block text-sm font-medium text-purple-700 dark:text-purple-300 mb-1">
+            <label
+              htmlFor="class-teacher"
+              className="block text-sm font-medium text-purple-700 dark:text-purple-300 mb-1"
+            >
               Homeroom Teacher
             </label>
             <select
+              id="class-teacher"
               value={form.teacher_id}
               onChange={(e) => setForm({ ...form, teacher_id: e.target.value })}
               className="w-full px-3 py-2 border border-purple-200 dark:border-gray-700 rounded-lg text-sm bg-white dark:bg-gray-800 cursor-pointer"
@@ -531,10 +555,14 @@ export default function ClassesPage() {
             </select>
           </div>
           <div>
-            <label className="block text-sm font-medium text-purple-700 dark:text-purple-300 mb-1">
+            <label
+              htmlFor="class-description"
+              className="block text-sm font-medium text-purple-700 dark:text-purple-300 mb-1"
+            >
               Description
             </label>
             <textarea
+              id="class-description"
               value={form.description}
               onChange={(e) => setForm({ ...form, description: e.target.value })}
               rows={2}
@@ -543,10 +571,14 @@ export default function ClassesPage() {
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-sm font-medium text-purple-700 dark:text-purple-300 mb-1">
+              <label
+                htmlFor="class-schedule"
+                className="block text-sm font-medium text-purple-700 dark:text-purple-300 mb-1"
+              >
                 Schedule
               </label>
               <input
+                id="class-schedule"
                 type="text"
                 value={form.schedule}
                 onChange={(e) => setForm({ ...form, schedule: e.target.value })}
@@ -555,10 +587,14 @@ export default function ClassesPage() {
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-purple-700 dark:text-purple-300 mb-1">
+              <label
+                htmlFor="class-room"
+                className="block text-sm font-medium text-purple-700 dark:text-purple-300 mb-1"
+              >
                 Room
               </label>
               <input
+                id="class-room"
                 type="text"
                 value={form.room}
                 onChange={(e) => setForm({ ...form, room: e.target.value })}
