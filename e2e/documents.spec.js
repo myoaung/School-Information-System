@@ -14,13 +14,13 @@ test.describe('Document Access', () => {
     await page.waitForURL('**/documents');
 
     // Document list should load
-    await expect(page.getByText(/Documents/i)).toBeVisible();
+    await expect(page.getByText(/Documents/i).first()).toBeVisible();
   });
 
   test('student cannot access document upload', async ({ page }) => {
     // Login as student
     await page.goto('/login');
-    await page.getByLabel('Email address').fill('john@example.com');
+    await page.getByLabel('Email address').fill('student2@school.com');
     await page.getByLabel('Password').fill('password123');
     await page.getByRole('button', { name: /Sign in/i }).click();
     await page.waitForURL('**/dashboard');

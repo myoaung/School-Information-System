@@ -14,16 +14,19 @@ test.describe('Core Workflows', () => {
     await page.goto('/classes');
     await page.waitForURL('**/classes');
 
-    // Click add class button
-    await page.getByRole('button', { name: /Add Class/i }).click();
+    // Click add class button (ClassesPage renders the label "New Class")
+    await page.getByRole('button', { name: /New Class/i }).click();
 
     // Fill class form
-    await page.getByLabel(/Class Name/i).fill('Test Class E2E');
-    await page.getByLabel(/Section/i).fill('A');
-    await page.getByRole('button', { name: /Save/i }).click();
+    // Unique name per run: previous runs leave rows behind, and a fixed
+    // string eventually matches several cards (strict-mode violation).
+    const className = `Test Class E2E ${Date.now()}`;
+    await page.getByLabel('Class Name *').fill(className);
+    await page.getByLabel('Section').selectOption('A');
+    await page.getByRole('button', { name: /^Create$/i }).click();
 
     // Verify class appears
-    await expect(page.getByText('Test Class E2E')).toBeVisible();
+    await expect(page.getByText(className, { exact: true }).first()).toBeVisible();
   });
 
   test('admin can view students list', async ({ page }) => {
@@ -40,7 +43,7 @@ test.describe('Core Workflows', () => {
     await page.waitForURL('**/dashboard');
 
     // Check for common dashboard elements
-    await expect(page.getByText(/Students/i)).toBeVisible();
+    await expect(page.getByText('Students', { exact: true })).toBeVisible();
   });
 
   test('attendance page loads for admin', async ({ page }) => {

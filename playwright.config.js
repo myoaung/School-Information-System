@@ -35,6 +35,10 @@ export default defineConfig({
           url: 'http://localhost:5000',
           reuseExistingServer: !process.env.CI,
           timeout: 30000,
+          // E2E=1 disables the auth/global rate limiters in server/index.js:
+          // the suite logs in on every test and would otherwise hit the
+          // 20-attempts/15-min auth window. Never set in production.
+          env: { ...process.env, E2E: '1' },
         },
         {
           command: 'cd client && npm run dev',

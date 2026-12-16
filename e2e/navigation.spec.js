@@ -16,7 +16,7 @@ test.describe('Navigation', () => {
 
   test('sidebar navigation works for authenticated users', async ({ page }) => {
     // The dashboard should be visible after login
-    await expect(page.getByText(/Welcome.*Admin/i)).toBeVisible();
+    await expect(page.getByText(/Welcome.*Admin/i).first()).toBeVisible();
   });
 
   test('can navigate to Students page', async ({ page }) => {
@@ -44,18 +44,24 @@ test.describe('Navigation', () => {
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto('/');
 
+    // Scope to the mobile menu itself: desktop nav, hero and footer also
+    // contain an Announcements link, and a whole-page count races React's
+    // initial render (baseline can be captured mid-render).
+    const mobileAnnouncements = page
+      .locator('.mobile-nav-link')
+      .filter({ hasText: /Announcements/i });
+
     // Open the mobile menu
-    const menuButton = page.getByRole('button', { name: /Open menu/i });
+    const menuButton = page.getByRole('button', { name: /Toggle navigation menu/i });
     await menuButton.click();
 
-    // Verify menu items are visible
-    await expect(page.getByRole('link', { name: /Announcements/i }).nth(1)).toBeVisible();
+    // Verify the mobile menu link is visible
+    await expect(mobileAnnouncements).toBeVisible();
 
-    // Close the mobile menu
-    const closeButton = page.getByRole('button', { name: /Close menu/i });
-    await closeButton.click();
+    // Close the mobile menu (same toggle button; aria-label does not change)
+    await menuButton.click();
 
-    // Verify close button is no longer visible (menu is closed)
-    await expect(closeButton).not.toBeVisible();
+    // Verify the menu is closed
+    await expect(mobileAnnouncements).not.toBeVisible();
   });
 });
