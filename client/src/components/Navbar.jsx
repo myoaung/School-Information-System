@@ -271,7 +271,7 @@ export default function Navbar() {
                       </svg>
                     </button>
                     {userMenuOpen && (
-                      <div className="absolute right-0 mt-2 bg-white dark:bg-gray-800 rounded-xl shadow-xl border border-purple-100 dark:border-gray-700 overflow-hidden z-50">
+                      <div className="absolute right-0 mt-2 bg-white dark:bg-gray-800 rounded-xl shadow-xl border border-purple-100 dark:border-gray-700 max-h-[80vh] overflow-y-auto z-50">
                         {/* User Info Header */}
                         <div className="px-4 py-3 border-b border-purple-100 dark:border-gray-700 bg-gradient-to-r from-purple-50 to-indigo-50 dark:from-gray-700 dark:to-gray-800">
                           <div className="flex items-center gap-3">

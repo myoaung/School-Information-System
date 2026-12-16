@@ -28,9 +28,6 @@ test.describe('Authentication', () => {
   });
 
   test('can logout from dashboard', async ({ page }) => {
-    // The user dropdown can extend past the default 720px viewport, leaving
-    // "Sign Out" unreachable — use a taller window like a real desktop.
-    await page.setViewportSize({ width: 1280, height: 1024 });
     // Login first
     await page.goto('/login');
     await page.getByLabel('Email address').fill('admin@school.com');
