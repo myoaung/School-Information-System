@@ -32,6 +32,23 @@ function getSqliteDb() {
   return sqliteDb;
 }
 
+/**
+ * Client for the execute_select / execute_sql RPCs.
+ * Migration 034_secure_rpc.sql revokes those functions from anon and
+ * authenticated — only service_role may call them. There is deliberately
+ * no fallback to the anon client: a missing SUPABASE_SERVICE_KEY fails
+ * loudly here instead of returning "permission denied" per request.
+ * @returns {object} supabaseAdmin client
+ */
+function rpcClient() {
+  if (!supabaseAdmin) {
+    throw new Error(
+      'SUPABASE_SERVICE_KEY is not set — execute_select/execute_sql require the service-key client'
+    );
+  }
+  return supabaseAdmin;
+}
+
 // ─── Unified Database Interface ─────────────────────────────────
 
 const db = {
@@ -73,7 +90,7 @@ const db = {
     // SECURITY: Uses $1, $2 placeholders + params array — no string interpolation
     const paramQuery = this._toParamQuery(sql);
 
-    const { data, error } = await supabase.rpc('execute_select', {
+    const { data, error } = await rpcClient().rpc('execute_select', {
       query: paramQuery,
       params: params.map((p) => (p === null || p === undefined ? null : String(p))),
     });
@@ -146,7 +163,7 @@ const db = {
     const finalSql = isInsert && !hasReturning ? `${sql} RETURNING id` : sql;
     const paramQuery = this._toParamQuery(finalSql);
 
-    const { data, error } = await supabase.rpc('execute_sql', {
+    const { data, error } = await rpcClient().rpc('execute_sql', {
       query: paramQuery,
       params: params.map((p) => (p === null || p === undefined ? null : String(p))),
     });
@@ -197,7 +214,7 @@ const db = {
     const statements = sql.split(';').filter((s) => s.trim());
     for (const stmt of statements) {
       if (stmt.trim()) {
-        const { error } = await supabase.rpc('execute_sql', { query: stmt });
+        const { error } = await rpcClient().rpc('execute_sql', { query: stmt });
         if (error) {
           console.error('Migration error:', error);
           throw error;

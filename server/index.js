@@ -138,11 +138,28 @@ if (NODE_ENV !== 'test') {
 }
 
 // ── Rate Limiting ──
-// Skipped for unit tests (NODE_ENV=test) and for Playwright E2E runs
-// (E2E=1, set by playwright.config.js): the suite performs a login plus
-// token revalidation on every test, which exhausts the 20-attempt auth
-// window and cascades into login failures. Production never sets E2E.
-const skipRateLimit = process.env.NODE_ENV === 'test' || process.env.E2E === '1';
+/**
+ * Whether rate limiting is skipped for this process.
+ *
+ * - NODE_ENV=test: always skipped (unit tests hammer endpoints).
+ * - E2E=1 (set by playwright.config.js): skipped only on a local machine —
+ *   the Playwright suite logs in on every test and would otherwise exhaust
+ *   the 20-attempt auth window. NEVER skipped when NODE_ENV=production or
+ *   when VERCEL is set, so a stray E2E=1 in a hosted deployment cannot
+ *   disable brute-force protection.
+ *
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {boolean}
+ */
+function shouldSkipRateLimit(env = process.env) {
+  if (env.NODE_ENV === 'test') return true;
+  if (env.E2E !== '1') return false;
+  if (env.NODE_ENV === 'production') return false;
+  if (env.VERCEL) return false;
+  return true;
+}
+
+const skipRateLimit = shouldSkipRateLimit();
 const noopLimiter = (req, res, next) => next();
 
 // Global API limiter — prevents brute-force across all routes
@@ -380,5 +397,7 @@ process.on('unhandledRejection', (reason) => {
   if (NODE_ENV === 'production') process.exit(1);
 });
 
-// Export for Vercel serverless
+// Export for Vercel serverless. shouldSkipRateLimit rides along for unit
+// tests (attaching to the app function keeps `module.exports = app` intact).
+app.shouldSkipRateLimit = shouldSkipRateLimit;
 module.exports = app;
